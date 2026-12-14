@@ -1,5 +1,5 @@
-import { parseCvault } from "@/lib/crypto";
-import type { EncryptedEnvelope } from "@/types/vault";
+import { encryptVault, parseCvault } from "@/lib/crypto";
+import type { EncryptedEnvelope, VaultItem } from "@/types/vault";
 
 const DATABASE_NAME = "cipher-vault-db";
 const DATABASE_VERSION = 1;
@@ -133,6 +133,22 @@ export async function loadLocalVault(): Promise<EncryptedEnvelope | null> {
 export async function saveLocalVault(envelope: EncryptedEnvelope): Promise<void> {
   const safeEnvelope = validateAndCloneEnvelope(envelope);
   await runRequest<IDBValidKey>("readwrite", (store) => store.put(safeEnvelope, RECORD_KEY));
+}
+
+/**
+ * Re-encrypt entries with a fresh random salt + IV as a brand-new local vault
+ * lineage (revision always starts at 1) and persist the validated envelope.
+ * Any revision number from an imported .cvault is intentionally discarded so a
+ * hostile/huge source revision can never make the next revision + 1 save
+ * overflow Number.MAX_SAFE_INTEGER and brick local saving.
+ */
+export async function reencryptAndSaveLocalVault(
+  items: VaultItem[],
+  masterPassword: string,
+): Promise<EncryptedEnvelope> {
+  const envelope = await encryptVault(items, masterPassword, 1);
+  await saveLocalVault(envelope);
+  return envelope;
 }
 
 /** Delete the local encrypted envelope without storing or retaining plaintext. */

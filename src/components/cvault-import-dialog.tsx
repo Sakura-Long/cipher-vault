@@ -14,7 +14,7 @@ interface CvaultImportDialogProps {
   purpose: "unlock" | "workbench";
   notice?: string | null;
   onCancel: () => void;
-  onUnlockImport?: (items: VaultItem[], importPassword: string, envelope: EncryptedEnvelope) => Promise<void>;
+  onUnlockImport?: (items: VaultItem[], importPassword: string) => Promise<void>;
   onWorkbenchImport?: (items: VaultItem[], strategy: "merge" | "replace") => Promise<void>;
 }
 
@@ -71,7 +71,7 @@ export function CvaultImportDialog({
       const items = await decryptVault(pending.envelope, password);
       if (purpose === "unlock") {
         if (!onUnlockImport) throw new Error("导入流程不可用。");
-        await onUnlockImport(items, password, pending.envelope);
+        await onUnlockImport(items, password);
       } else {
         setDecryptedItems(items);
         setPassword("");

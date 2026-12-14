@@ -6,7 +6,7 @@ import { UnlockScreen, type LocalVaultStatus } from "@/components/unlock-screen"
 import { VaultWorkbench } from "@/components/vault-workbench";
 import { VaultApiError, authenticateGateway, fetchVault, saveVault } from "@/lib/api-client";
 import { VaultDecryptionError, decryptVault, encryptVault, parseCvault } from "@/lib/crypto";
-import { loadLocalVault, saveLocalVault } from "@/lib/local-vault";
+import { loadLocalVault, reencryptAndSaveLocalVault, saveLocalVault } from "@/lib/local-vault";
 import type { EncryptedEnvelope, VaultItem, VaultMode } from "@/types/vault";
 
 interface OpenSession {
@@ -306,14 +306,10 @@ export function VaultApp() {
     }
   }
 
-  async function handleUnlockCvaultImport(
-    items: VaultItem[],
-    importPassword: string,
-    sourceEnvelope: EncryptedEnvelope,
-  ) {
-    // Re-encrypt with a fresh random salt + IV before persisting to IndexedDB.
-    const fresh = await encryptVault(items, importPassword, Math.max(1, sourceEnvelope.revision));
-    await saveLocalVault(fresh);
+  async function handleUnlockCvaultImport(items: VaultItem[], importPassword: string) {
+    // Brand-new local vault lineage: fresh salt + IV and revision reset to 1;
+    // the imported .cvault revision is never carried over.
+    const fresh = await reencryptAndSaveLocalVault(items, importPassword);
     setMode("local");
     setLocalStatus("exists");
     setLocalError(null);

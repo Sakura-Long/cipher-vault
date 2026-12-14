@@ -100,7 +100,7 @@ cipher-vault/
    - 浏览器 `IndexedDB`（库名 `cipher-vault-db`，Store `vault`，Key `primary`）仅允许写入 `EncryptedEnvelope` JSON（含 `salt`、`iv`、`ciphertext`、`revision`、`updatedAt`），严禁写入明文 `VaultItem[]` 或主密码。
    - 每次在本地创建、编辑、删除条目、导入 CSV/cvault 或修改主密码时，必须重新生成全新随机 `16-byte salt` 与 `12-byte iv` 进行 AES-256-GCM 整库加密后再写回 `IndexedDB`。
 2. **`.cvault` 跨端密文接力安全契约**：
-   - 手机端点击「导出 `.cvault`」直接序列化当前 `EncryptedEnvelope`（纯密文包，无明文元数据），可通过微信、AirDrop、数据线等任意渠道传输到电脑端。
+   - 手机端点击「导出 `.cvault`」直接序列化当前 `EncryptedEnvelope`（纯密文载荷，不含任何条目明文或业务元数据，如条目数、名称、账号、字段等；仅保留加密格式与校验所需的明文传输元数据 `version` / `kdf` / `iterations` / `salt` / `iv` / `ciphertext` 及非敏感的 `revision` 与 `updatedAt` 时间戳），可通过微信、AirDrop、数据线等任意渠道传输到电脑端。
    - 电脑端（或任何目标端）在**锁屏页**或**已解锁工作台**导入 `.cvault` 时，必须先通过 `parseCvault()` 校验格式，随后**强制弹窗要求用户输入该 `.cvault` 对应的私人密码**并调用 `decryptVault(envelope, importPassword)` 验证；密码错误或密文篡改必须拒绝导入且不得修改现有本地库。
    - 已解锁状态导入验证通过后，提供「按条目 `id` 合并（同 `id` 取 `updatedAt` 较新者）」与「全量替换当前库」两种策略，并用**当前端主密码**重加密保存；锁屏空库/直接从 `.cvault` 载入时，则直接解密进入工作台并持久化为本地库。
 3. **PWA 与安全上下文约束**：

@@ -783,7 +783,7 @@ export function VaultWorkbench({
       anchor.click();
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("已导出 .cvault 离线加密备份（纯密文包）。");
+      showToast("已导出 .cvault 离线加密备份（仅含密文与版本/时间戳，不含明文条目）。");
     } catch (exportError) {
       setError(describeError(exportError));
     }

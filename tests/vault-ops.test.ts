@@ -7,7 +7,13 @@ import {
   parseCvault,
   serializeCvault,
 } from "../src/lib/crypto.ts";
-import { clearLocalVault, hasLocalVault, loadLocalVault, saveLocalVault } from "../src/lib/local-vault.ts";
+import {
+  clearLocalVault,
+  hasLocalVault,
+  loadLocalVault,
+  reencryptAndSaveLocalVault,
+  saveLocalVault,
+} from "../src/lib/local-vault.ts";
 import {
   createVaultItem,
   deleteVaultItem,
@@ -624,6 +630,31 @@ describe("IndexedDB 本地库存储边界（仅密文包，不落明文与主密
     assert.equal(JSON.stringify(rawVaultStore().get("primary")), snapshot, "stored ciphertext must stay untouched");
     assert.deepEqual(await loadLocalVault(), validEnvelope);
     assert.equal(await hasLocalVault(), true);
+  });
+
+  test("锁屏 .cvault 导入到全新本地库时 revision 重置为 1，后续保存不会安全整数溢出", async () => {
+    const items = [createVaultItem(sampleInput({ name: "极端 revision 导入条目" }), NOW)];
+    const sourceEnvelope = await encryptVault(items, MASTER_PASSWORD, Number.MAX_SAFE_INTEGER);
+    const parsedSource = parseCvault(serializeCvault(sourceEnvelope));
+    assert.equal(parsedSource.revision, Number.MAX_SAFE_INTEGER);
+    const sourceItems = await decryptVault(parsedSource, MASTER_PASSWORD);
+    assert.deepEqual(sourceItems, items);
+
+    const localEnvelope = await reencryptAndSaveLocalVault(sourceItems, MASTER_PASSWORD);
+
+    assert.equal(localEnvelope.revision, 1, "imported local vault lineage must reset revision to 1");
+    assert.notEqual(localEnvelope.salt, sourceEnvelope.salt, "fresh salt must be generated on import");
+    assert.notEqual(localEnvelope.iv, sourceEnvelope.iv, "fresh IV must be generated on import");
+    assert.notEqual(localEnvelope.ciphertext, sourceEnvelope.ciphertext);
+    assert.deepEqual(await loadLocalVault(), localEnvelope);
+    assert.deepEqual(await decryptVault(localEnvelope, MASTER_PASSWORD), sourceItems);
+
+    const nextRevision = localEnvelope.revision + 1;
+    assert.ok(Number.isSafeInteger(nextRevision), "next revision after import must stay a safe integer");
+    const nextEnvelope = await encryptVault(sourceItems, MASTER_PASSWORD, nextRevision);
+    await saveLocalVault(nextEnvelope);
+    assert.equal((await loadLocalVault())?.revision, 2);
+    assert.deepEqual(await decryptVault(nextEnvelope, MASTER_PASSWORD), sourceItems);
   });
 
   test("clearLocalVault 删除本地密文后 loadLocalVault 返回 null 且 hasLocalVault 为 false", async () => {
