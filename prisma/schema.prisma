@@ -1,0 +1,21 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// Single encrypted vault record — server stores only one ciphertext envelope.
+model VaultStorage {
+  id           Int      @id @default(1)
+  envelopeJson String
+  revision     Int      @default(0)
+  updatedAt    DateTime @updatedAt
+}
