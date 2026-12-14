@@ -67,11 +67,11 @@ cipher-vault/
   - [x] 1.1 定义 `src/types/vault.ts` 数据结构（支持 `01-核心基建`、`02-金融支付`、`03-开发与业务`、`04-日常低频` 四级分类及隐藏自定义字段） `[Owner: @精悍开发]` `[Branch: feat-crypto-core]`
   - [x] 1.2 实现 `src/lib/crypto.ts`（PBKDF2 60万次派生 + AES-256-GCM 整库加解密 + `.cvault` 离线密文文件导出/导入） `[Owner: @精悍开发]` `[Branch: feat-crypto-core]`
   - [x] 1.3 实现 `src/lib/csv-importer.ts`（无损解析本地 Qwen4 清洗生成的 Bitwarden CSV，保留前导零与特殊字符） `[Owner: @精悍开发]` `[Branch: feat-crypto-core]`
-- [ ] **Phase 2（前后端全栈与部署打包）**：
-  - [ ] 2.1 初始化 Next.js + Prisma SQLite 模型与 `/api/auth`、`/api/vault` 接口（含内存限流防爆破） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
-  - [ ] 2.2 实现锁屏解锁页（首次设定网关口令与主密码确认、日常输入主密码拉取密文并本地解密渲染） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
-  - [ ] 2.3 实现解密后的“密码群”工作台（分类筛选、实时模糊检索、密码/隐藏字段一键复制 + 30秒自动清空剪贴板、5分钟无操作自动锁定清内存、CSV 一键导入并加密上传、导出 `.cvault` 离线备份） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
-  - [ ] 2.4 编写 `Dockerfile`、`docker-compose.yml`（映射 `3002:3000`，挂载 `./storage:/app/storage`，限制内存 `256m`）与 `.env.example`、Nginx HTTPS 配置示例 `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
+- [x] **Phase 2（前后端全栈与部署打包）**：
+  - [x] 2.1 初始化 Next.js + Prisma SQLite 模型与 `/api/auth`、`/api/vault` 接口（含内存限流防爆破） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
+  - [x] 2.2 实现锁屏解锁页（首次设定网关口令与主密码确认、日常输入主密码拉取密文并本地解密渲染） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
+  - [x] 2.3 实现解密后的“密码群”工作台（分类筛选、实时模糊检索、密码/隐藏字段一键复制 + 30秒自动清空剪贴板、5分钟无操作自动锁定清内存、CSV 一键导入并加密上传、导出 `.cvault` 离线备份） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
+  - [x] 2.4 编写 `Dockerfile`、`docker-compose.yml`（映射 `3002:3000`，挂载 `./storage:/app/storage`，限制内存 `256m`）与 `.env.example`、Nginx HTTPS 配置示例 `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
 - [ ] **Phase 3（测试、审查与运维上线）**：
   - [ ] 3.1 编写 `tests/crypto.test.ts` 并运行验证（正确解密、错密码拒绝、密文单字节篡改拒绝、特殊符号字节级一致） `[Owner: @本地哨兵]` `[Branch: test-suite]`
   - [ ] 3.2 合并前安全与代码审查（核查是否存在明文泄露、内存残留或 API 越权） `[Owner: @精悍开发]` `[Branch: main]`

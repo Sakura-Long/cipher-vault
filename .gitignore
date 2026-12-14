@@ -43,6 +43,7 @@ next-env.d.ts
 # cipher-vault forced ignores (project rule)
 storage/
 .env
+!.env.example
 *.db
 *.db-journal
 *.cvault
