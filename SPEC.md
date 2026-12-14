@@ -74,7 +74,7 @@ cipher-vault/
   - [x] 2.4 编写 `Dockerfile`、`docker-compose.yml`（映射 `3002:3000`，挂载 `./storage:/app/storage`，限制内存 `256m`）与 `.env.example`、Nginx HTTPS 配置示例 `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
 - [ ] **Phase 3（测试、审查与运维上线）**：
   - [x] 3.1 编写 `tests/crypto.test.ts` 并运行验证（正确解密、错密码拒绝、密文单字节篡改拒绝、特殊符号字节级一致） `[Owner: @本地哨兵]` `[Branch: test-suite]`
-  - [ ] 3.2 合并前安全与代码审查（核查是否存在明文泄露、内存残留或 API 越权） `[Owner: @精悍开发]` `[Branch: main]`
+  - [x] 3.2 合并前安全与代码审查（核查是否存在明文泄露、内存残留或 API 越权） `[Owner: @精悍开发]` `[Branch: main]`
   - [x] 3.3 依赖安装、构建检查与容器启动验证 `[Owner: @杂务主管]` `[Branch: main]`
 
 ## 5. Orca 团队接力铁律
