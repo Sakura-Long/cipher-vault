@@ -6,7 +6,8 @@ services:
     container_name: cipher-vault
     restart: unless-stopped
     ports:
-      - "3002:3000"
+      # Loopback only: external traffic must go through Nginx HTTPS (127.0.0.1:3002).
+      - "127.0.0.1:3002:3000"
     env_file:
       - .env
     environment:

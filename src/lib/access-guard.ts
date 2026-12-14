@@ -22,12 +22,21 @@ function safeTokenEquals(provided: string, expected: string): boolean {
 }
 
 export function getClientIp(request: Request): string {
+  // The trusted reverse proxy (Nginx) overwrites X-Real-IP with $remote_addr.
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
+
+  // X-Forwarded-For may carry client-forged entries on the left; the trusted
+  // proxy appends the real source address on the right, so only the last
+  // non-empty entry is trustworthy. Never use the first element.
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
+    const last = parts[parts.length - 1];
+    if (last) return last;
   }
   return "unknown";
 }

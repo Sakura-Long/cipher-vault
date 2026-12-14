@@ -69,7 +69,10 @@ function splitHiddenFields(value: string): HiddenField[] {
   return value.split(/\r\n|\n|\r/).map((line, index) => {
     const separator = line.indexOf(":");
     if (separator < 0) return { name: `Field ${index + 1}`, value: line };
-    return { name: line.slice(0, separator).trim(), value: line.slice(separator + 1).trimStart() };
+    const rawValue = line.slice(separator + 1);
+    // Strip at most one formatting space after ":", preserving intentional leading/trailing spaces.
+    const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue;
+    return { name: line.slice(0, separator).trim(), value };
   });
 }
 

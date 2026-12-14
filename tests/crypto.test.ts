@@ -172,7 +172,7 @@ function buildBitwardenCsv(): string {
       "login",
       '"GitHub, ""主账号"" 🔐"',
       '"第一行备注, 含英文逗号\n第二行含 ""双引号"" 与 Emoji 🚀"',
-      '"PIN: 001234\nAPI Key: sk_live_""abc"",00123\n备用: 甲""乙"',
+      '"PIN: 001234\nAPI Key: sk_live_""abc"",00123\nIndent Key:  secret\nTrail Key: value \n备用: 甲""乙"',
       "0",
       '"https://github.com/login?next=1&x=2"',
       "001234",
@@ -235,12 +235,24 @@ describe("Bitwarden 11 列标准 CSV 无损解析", () => {
     assert.deepStrictEqual(github.hiddenFields, [
       { name: "PIN", value: "001234" },
       { name: "API Key", value: 'sk_live_"abc",00123' },
+      { name: "Indent Key", value: " secret" },
+      { name: "Trail Key", value: "value " },
       { name: "备用", value: '甲"乙' },
       { name: "favorite", value: "0" },
       { name: "type", value: "login" },
       { name: "reprompt", value: "0" },
       { name: "login_totp", value: "otpauth://totp/Example:alice?secret=001234&issuer=Example" },
     ]);
+    assert.equal(
+      github.hiddenFields.find((field) => field.name === "Indent Key")?.value,
+      " secret",
+      "a custom field with two spaces after ':' keeps its leading space (only one separator space is stripped)",
+    );
+    assert.equal(
+      github.hiddenFields.find((field) => field.name === "Trail Key")?.value,
+      "value ",
+      "trailing spaces in a custom field value must be preserved",
+    );
 
     assert.equal(internal.folder, "03-开发与业务");
     assert.equal(internal.name, "内网后台");
