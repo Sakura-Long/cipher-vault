@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/path-alias-loader.mjs --test tests/crypto.test.ts"
+    "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/path-alias-loader.mjs --test tests/crypto.test.ts tests/vault-ops.test.ts"
   },
   "dependencies": {
     "@prisma/adapter-libsql": "^7.10.1",
