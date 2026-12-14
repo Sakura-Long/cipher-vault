@@ -88,7 +88,7 @@ cipher-vault/
   - [x] 3.1 编写 `tests/crypto.test.ts` 并运行验证（正确解密、错密码拒绝、密文单字节篡改拒绝、特殊符号字节级一致） `[Owner: @本地哨兵]` `[Branch: test-suite]`
   - [x] 3.2 合并前安全与代码审查（核查是否存在明文泄露、内存残留或 API 越权） `[Owner: @精悍开发]` `[Branch: main]`
   - [x] 3.3 依赖安装、构建检查与容器启动验证 `[Owner: @杂务主管]` `[Branch: main]`
-- [ ] **Phase 4（离线跨端：本地零知识持久化、日常 CRUD、`.cvault` 密码接力与移动端 PWA）**：
+- [x] **Phase 4（离线跨端：本地零知识持久化、日常 CRUD、`.cvault` 密码接力与移动端 PWA）**：
   - [x] 4.1 架构基建与业务内核：新增 `VaultMode`（`"local" | "server"`）、`src/lib/local-vault.ts`（IndexedDB 仅存 `EncryptedEnvelope`，禁止存主密码或明文）与 `src/lib/vault-ops.ts`（条目增删改纯函数、基于 `crypto.getRandomValues` 的强密码生成器、按 `id` + `updatedAt` 合并去重函数 `mergeVaultItems`） `[Owner: @精悍开发]` `[Branch: main]`
   - [x] 4.2 全栈 UI 升级与 PWA 离线化：改造 `unlock-screen.tsx` / `vault-app.tsx` 支持默认「本地离线库（免网关口令）」与「私有服务端」切换及锁屏页直接导入 `.cvault`；改造 `vault-workbench.tsx` + 新增 `vault-item-modal.tsx` 实现**新建/编辑/删除条目、密码与隐藏字段明文眼睛切换、修改主密码、导入 `.cvault` 强制输入私人密码校验解密（支持合并或覆盖）**；新增 `src/app/manifest.ts`、`src/app/icon.svg`、`public/sw.js`（仅缓存静态资源，严禁拦截或缓存 `/api/*`）并优化移动端触控排版 `[Owner: @杂务编程]` `[Branch: main]`
   - [x] 4.3 离线业务单元测试：编写 `tests/vault-ops.test.ts`（覆盖强密码生成、增删改、`.cvault` 错误/正确私人密码校验、合并与覆盖策略、`IndexedDB` 存储边界不落明文校验），配置 `package.json` 的 `test` 脚本一并运行并全部通过 `[Owner: @本地哨兵]` `[Branch: main]`
