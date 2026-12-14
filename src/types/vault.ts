@@ -7,6 +7,8 @@ export const VAULT_FOLDERS = [
 
 export type VaultFolder = (typeof VAULT_FOLDERS)[number];
 
+export type VaultMode = "local" | "server";
+
 export interface HiddenField {
   name: string;
   value: string;
@@ -23,6 +25,10 @@ export interface VaultItem {
   notes: string;
   updatedAt: string;
 }
+
+export type VaultItemInput = Omit<VaultItem, "id" | "updatedAt">;
+
+export type VaultItemUpdates = Partial<VaultItemInput>;
 
 export interface EncryptedEnvelope {
   version: 1;
