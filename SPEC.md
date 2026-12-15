@@ -54,15 +54,24 @@ cipher-vault/
 │   │   ├── crypto.ts          # [核心] Web Crypto 派生、加密、解密、.cvault 离线备份
 │   │   ├── csv-importer.ts    # [核心] 兼容 Bitwarden 11列 CSV 无损解析器
 │   │   ├── local-vault.ts     # [核心] 浏览器 IndexedDB 密文包持久化（仅存 EncryptedEnvelope）
-│   │   ├── vault-ops.ts       # [核心] 条目增删改、按 id+updatedAt 合并、强密码生成纯函数
+│   │   ├── vault-storage.ts   # [核心] 统一跨端密文存储适配器（Electron 文件 / Capacitor 文件 / Web IndexedDB）
+│   │   ├── vault-ops.ts       # [核心] 条目增删改、收藏/克隆/历史密码/强密码生成、CSV导出与合并纯函数
 │   │   └── prisma.ts          # SQLite 单例客户端
 │   └── types/
-│       └── vault.ts           # VaultItem、EncryptedEnvelope、VaultMode 类型定义
+│       └── vault.ts           # VaultItem、EncryptedEnvelope、VaultMode、VaultStorageRuntime 类型定义
+├── electron/
+│   ├── main.cjs               # Electron 主进程（安装目录下 data/ciphervault.cvault 读写、原生导入导出框）
+│   └── preload.cjs            # contextIsolation 隔离桥（仅暴露密文读写 IPC，不触碰明文与主密码）
+├── scripts/
+│   └── build-static.mjs       # 生成纯静态 out/（临时屏蔽 api 路由，供 Electron 与 Capacitor 共用）
+├── android/                   # Capacitor 7 Android Studio 工程（targetSdk 35 + JDK 21 + 华为云 Gradle 镜像）
+├── capacitor.config.ts        # Capacitor 配置（appId: com.ciphervault.app, webDir: out, androidScheme: https）
+├── electron-builder.yml       # Windows NSIS 安装包配置（允许用户自选安装路径，禁止 oneClick）
 ├── public/
 │   └── sw.js                  # 极简离线 Service Worker（仅缓存静态资源，严禁缓存 /api/*）
 ├── tests/
 │   ├── crypto.test.ts         # 加解密、错误密码拦截、篡改检测、特殊字符测试
-│   └── vault-ops.test.ts      # 条目 CRUD、强密码生成、.cvault 合并与私人密码校验测试
+│   └── vault-ops.test.ts      # 条目 CRUD、强密码生成、历史密码、.cvault 合并与私人密码校验测试
 ├── Dockerfile
 ├── docker-compose.yml
 └── .env.example
@@ -94,6 +103,13 @@ cipher-vault/
   - [x] 4.3 离线业务单元测试：编写 `tests/vault-ops.test.ts`（覆盖强密码生成、增删改、`.cvault` 错误/正确私人密码校验、合并与覆盖策略、`IndexedDB` 存储边界不落明文校验），配置 `package.json` 的 `test` 脚本一并运行并全部通过 `[Owner: @本地哨兵]` `[Branch: main]`
   - [x] 4.4 Phase 4 安全与代码审查：核查 IndexedDB 与 Service Worker 安全边界（零明文、零主密码持久化、不缓存 API）、`.cvault` 导入私人密码强校验逻辑及主密码变更后内存同步 `[Owner: @精悍开发]` `[Branch: main]`
   - [x] 4.5 最终构建与离线端到端验收：`npx prisma generate && npm run build && npx tsc --noEmit && npm run lint && npm test` 全绿，验证 PWA manifest/sw 静态资源就绪 `[Owner: @杂务主管]` `[Branch: main]`
+- [ ] **Phase 5（Android 原生 APK + Windows 安装包 + 便利操作升级）**：
+  - [ ] 5.1 跨端存储统一与便利内核升级：扩展 `src/types/vault.ts`（`favorite`、`passwordHistory`、`VaultStorageRuntime`）；升级 `src/lib/vault-ops.ts`（定制强密码生成器+强度评估、密码变更自动保留最近 5 条历史密码、星标收藏、克隆条目、多维排序、Bitwarden CSV 导出纯函数）；新增 `src/lib/vault-storage.ts` 统一适配 Electron 安装目录密文 / Capacitor 私有文件密文 / Web IndexedDB；支持 `STATIC_EXPORT=1` 与 `scripts/build-static.mjs` 导出纯静态 `out/` `[Owner: @精悍开发]` `[Branch: main]`
+  - [ ] 5.2 工作台便利操作大升级与双端 UI 适配：接入 `vault-storage.ts`；新增快捷“速记密码”模式、密码生成器滑块与字符开关、卡片星标置顶+快捷复制+复制账号并打开网址+一键克隆+一键换密（含查看/复制历史密码）、快速切换分类、搜索 `/` 快捷键与一键清空、排序与「仅看收藏」筛选、备份提醒横幅（记录上次 `.cvault` 导出状态）；集成 Capacitor StatusBar / Filesystem / Share 导出 `.cvault` 与安全区适配 `[Owner: @杂务编程]` `[Branch: main]`
+  - [ ] 5.3 Windows 桌面端安装包架构：`electron/main.cjs` + `electron/preload.cjs` + `electron-builder.yml`（NSIS 安装向导，允许自选安装路径；密文强制保存在 `<安装目录>\data\ciphervault.cvault`，若遇目录无写权限给予明确错误提示；严格 `contextIsolation: true, nodeIntegration: false, sandbox: true`，主进程只读写 `EncryptedEnvelope` 密文；`package.json` 新增 `desktop:build` 脚本） `[Owner: @精悍开发]` `[Branch: main]`
+  - [ ] 5.4 双端真机安装包构建与落盘验证：按本机工具链（`npmmirror` + `ELECTRON_MIRROR` + `JDK 21` + `Android SDK 35` + 华为云 Gradle 8.11.1 镜像 + Android 15 `windowOptOutEdgeToEdgeEnforcement` 修复）完成 Windows NSIS `.exe` 安装包与 Android `.apk` 编译（用 `apksigner verify` 校验签名与内嵌资源），补充 `.gitignore` 构建忽略项 `[Owner: @杂务主管]` `[Branch: main]`
+  - [ ] 5.5 扩充单元测试与跨端一致性验收：扩展 `tests/vault-ops.test.ts`（覆盖历史密码保留、收藏/克隆/排序、定制强密码与强度评估、CSV 导出无损回环、模拟 Android 导出 `.cvault` 到桌面端密码校验导入），运行 `npm test`、`npm run lint`、`npx tsc --noEmit`、`npm run build` 与静态构建确认全绿 `[Owner: @本地哨兵]` `[Branch: main]`
+  - [ ] 5.6 Phase 5 终审与安全收口：核查桌面端安装目录数据落盘路径、Electron IPC 最小权限、Android 与 PC 端 `.cvault` 格式与加解密参数 100% 统一、`main` 分支干净 `[Owner: @精悍开发]` `[Branch: main]`
 
 ## 6. Phase 4 离线跨端与密文接力规范
 1. **Local-First 本地零知识持久化**：
@@ -107,7 +123,22 @@ cipher-vault/
    - Service Worker（`public/sw.js`）仅缓存同源静态页面与资源，遇到 `/api/` 路径或非 `GET` 请求直接透传网络（`NetworkOnly`），绝不缓存接口密文包。
    - 提示部署/使用约束：手机浏览器启用 `Web Crypto API` 与 `IndexedDB` 需在 **HTTPS** 或 `localhost` 安全上下文下访问；手机端首次通过局域网 HTTPS（或纯静态页面托管）打开并「添加到主屏幕」后，即可断网永久离线使用。
 
-## 5. Orca 团队接力铁律
+## 7. Phase 5 双端原生客户端与便利操作规范
+1. **双端数据格式与密码安全性统一契约**：
+   - 桌面端本地库（`<安装目录>\data\ciphervault.cvault`）、Android 端本地库（应用私有 `Directory.Data/ciphervault-local.cvault`）与跨端传输备份（`*.cvault`）**100% 共用同一 `EncryptedEnvelope` JSON 格式**与同一 Web Crypto 内核（`PBKDF2-HMAC-SHA256` 600,000 次 + `AES-256-GCM` 12-byte 随机 IV）。
+   - 无论在桌面端还是手机端导入 `.cvault`，**必须输入对应私人密码并通过 `decryptVault` 校验**；密码错误或密文被篡改一律拒绝且不改动当前库。
+2. **Windows 桌面安装包约束（Electron + NSIS）**：
+   - 安装包必须为 **NSIS 交互式安装程序**（`oneClick: false`，`allowToChangeInstallationDirectory: true`，`perMachine: false`），用户选择任意安装路径（如 `D:\CipherVault\`）后，运行时数据固定落盘在 **`<安装目录>\data\ciphervault.cvault`**（`path.join(path.dirname(app.getPath("exe")), "data")`）。
+   - 若用户将程序装入系统受保护只读目录导致无写权限，必须明确报错引导更换安装路径，禁止静默丢数据或回退写明文。
+   - Electron 安全红线：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，Preload 仅透传密文字符串与文件对话框操作，主进程永不接触主密码与明文条目。
+3. **Android 原生打包硬性环境矩阵（适配本机已装 Android Studio & SDK）**：
+   - **JDK**：`D:/Tools/JDK/jdk-21.0.13.1`（禁止使用 Android Studio 自带 JBR 25 或 JDK 17，否则 `@capacitor/filesystem` Java 21 toolchain 失败）。
+   - **Android SDK**：`D:/Tools/Android/SDK`，锁定 `compileSdkVersion = 35`、`targetSdkVersion = 35`、`minSdkVersion = 23`、`build-tools 35.0.0`（勿用 android-37 预览版）。
+   - **Gradle 镜像**：`android/gradle/wrapper/gradle-wrapper.properties` 强制指向华为云镜像 `https\://mirrors.huaweicloud.com/gradle/gradle-8.11.1-all.zip`。
+   - **Android 15 状态栏避坑**：`android/app/src/main/res/values/styles.xml` 必须加入 `<item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>`，配合 `@capacitor/status-bar`（`setOverlaysWebView({ overlay: false })`）与 `viewport-fit=cover` + `env(safe-area-inset-*)`。
+   - **国内镜像安装铁律**：`npm` 必须附加 `--registry=https://registry.npmmirror.com`，安装 Electron 时必须设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 与 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
+
+## 8. Orca 团队接力铁律
 1. **读图开工**：所有成员动手前必须先完整阅读根目录 `SPEC.md`，严格遵守接口字段与类型契约，禁止私自修改数据结构。
-2. **分支物理隔离**：禁止两名成员同时在同一分支修改文件；每位成员在各自独立的 Orca Git worktree 中开发并自测提交后，再按顺序合并回 `main`。
-3. **完工勾选项**：完成对应子任务后，必须在 `SPEC.md` 中将 `[ ]` 更新为 `[x]` 再提交 Commit。
+2. **串行单线模式**：所有人直接在 `main` 分支顺序接力，严禁私自新建 Git Worktree 或切换分支，禁止两人同时改代码。
+3. **完工勾选项**：完成对应子任务后，必须在 `SPEC.md` 中将 `[ ]` 更新为 `[x]` 再提交 Commit，并在回复末尾 `@` 下一位接力成员。
