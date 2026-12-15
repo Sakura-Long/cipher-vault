@@ -14,11 +14,17 @@ import {
   reencryptAndSaveLocalVault,
   saveLocalVault,
 } from "../src/lib/local-vault.ts";
+import { parseBitwardenCsv } from "../src/lib/csv-importer.ts";
 import {
+  cloneVaultItem,
   createVaultItem,
   deleteVaultItem,
+  evaluatePasswordStrength,
+  exportVaultAsBitwardenCsv,
   generateStrongPassword,
   mergeVaultItems,
+  sortVaultItems,
+  toggleVaultItemFavorite,
   updateVaultItem,
 } from "../src/lib/vault-ops.ts";
 import type { EncryptedEnvelope, VaultFolder, VaultItem, VaultItemInput } from "../src/types/vault.ts";
@@ -374,6 +380,49 @@ describe("保险库条目增删改纯函数", () => {
     assert.notEqual(unchanged, items);
 
     assert.throws(() => deleteVaultItem(items, ""), TypeError);
+  });
+});
+
+describe("Phase 5 便利操作", () => {
+  test("密码生成选项遵守字符开关、长度与排除易混淆字符", () => {
+    const password = generateStrongPassword({ length: 24, lowercase: false, uppercase: true, numbers: true, symbols: false, excludeAmbiguous: true });
+    assert.equal(password.length, 24);
+    assert.match(password, /[A-Z]/);
+    assert.match(password, /[2-9]/);
+    assert.doesNotMatch(password, /[a-z0-1OIl]/);
+    assert.throws(() => generateStrongPassword({ lowercase: false, uppercase: false, numbers: false, symbols: false }), RangeError);
+    assert.equal(evaluatePasswordStrength("123456").score, 0);
+    assert.ok(evaluatePasswordStrength("Qx8!mP2#vL9@tR4$").score >= 3);
+  });
+
+  test("密码变更保留最近五条旧密码，收藏与克隆不共享可变数据", () => {
+    const item = createVaultItem(sampleInput({
+      passwordHistory: Array.from({ length: 5 }, (_, index) => ({ password: `old-${index}`, changedAt: NOW.toISOString() })),
+    }), NOW);
+    const changed = updateVaultItem([item], item.id, { password: "new-secret" }, LATER)[0];
+    assert.deepEqual(changed.passwordHistory?.map(({ password }) => password), [item.password, "old-0", "old-1", "old-2", "old-3"]);
+    const favorited = toggleVaultItemFavorite([changed], item.id, new Date("2026-12-15T03:00:00Z"))[0];
+    assert.equal(favorited.favorite, true);
+    const clone = cloneVaultItem(favorited, new Date("2026-12-15T04:00:00Z"));
+    assert.notEqual(clone.id, item.id);
+    assert.equal(clone.favorite, false);
+    assert.deepEqual(clone.passwordHistory, []);
+    clone.hiddenFields[0].value = "changed clone";
+    assert.notEqual(favorited.hiddenFields[0].value, "changed clone");
+  });
+
+  test("排序收藏置顶且稳定，Bitwarden CSV 导出可解析并保留特殊字符", () => {
+    const older = createVaultItem(sampleInput({ name: "Zeta, \"账户\"", notes: "第一行\r\n第二行", hiddenFields: [{ name: "API Key", value: " leading  " }] }), NOW);
+    const newer = createVaultItem(sampleInput({ name: "Alpha", favorite: true, password: "001234,\"密\"" }), LATER);
+    const sorted = sortVaultItems([older, newer], "updatedAt");
+    assert.deepEqual(sorted.map(({ id }) => id), [newer.id, older.id]);
+    assert.deepEqual(sortVaultItems([older, newer], "name").map(({ id }) => id), [newer.id, older.id]);
+    const imported = parseBitwardenCsv(exportVaultAsBitwardenCsv([older, newer]));
+    assert.equal(imported[0].name, older.name);
+    assert.equal(imported[0].notes, older.notes);
+    assert.equal(imported[0].hiddenFields[0].value, " leading  ");
+    assert.equal(imported[1].password, newer.password);
+    assert.deepEqual(imported[1].hiddenFields.find(({ name }) => name === "favorite"), { name: "favorite", value: "1" });
   });
 });
 

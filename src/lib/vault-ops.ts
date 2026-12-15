@@ -1,10 +1,10 @@
-import { VAULT_FOLDERS, type VaultFolder, type VaultItem, type VaultItemInput, type VaultItemUpdates } from "@/types/vault";
+import { VAULT_FOLDERS, type PasswordGeneratorOptions, type PasswordStrengthEvaluation, type VaultFolder, type VaultItem, type VaultItemInput, type VaultItemSortMode, type VaultItemUpdates } from "@/types/vault";
 
 const LOWERCASE = "abcdefghijklmnopqrstuvwxyz";
 const UPPERCASE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS = "0123456789";
 const SYMBOLS = "!@#$%^&*()-_=+[]{}:,.?";
-const ALL_CHARACTERS = LOWERCASE + UPPERCASE + DIGITS + SYMBOLS;
+const AMBIGUOUS_CHARACTERS = new Set("0O1lI");
 const MAX_PASSWORD_LENGTH = 256;
 
 function randomIndex(maxExclusive: number): number {
@@ -57,7 +57,15 @@ function cloneItem(item: VaultItem): VaultItem {
   }
   const updatedAt = Date.parse(item.updatedAt);
   if (!Number.isFinite(updatedAt)) throw new TypeError("updatedAt 必须是有效时间戳。");
-  return { ...item, hiddenFields: cloneHiddenFields(item.hiddenFields) };
+  if (item.favorite !== undefined && typeof item.favorite !== "boolean") throw new TypeError("favorite 必须是布尔值。");
+  if (item.passwordHistory !== undefined && (!Array.isArray(item.passwordHistory) || item.passwordHistory.some((entry) => !entry || typeof entry.password !== "string" || typeof entry.changedAt !== "string" || !Number.isFinite(Date.parse(entry.changedAt))))) {
+    throw new TypeError("passwordHistory 必须是有效的密码历史记录数组。");
+  }
+  return {
+    ...item,
+    hiddenFields: cloneHiddenFields(item.hiddenFields),
+    ...(item.passwordHistory === undefined ? {} : { passwordHistory: item.passwordHistory.slice(0, 5).map((entry) => ({ ...entry })) }),
+  };
 }
 
 function assertItems(items: VaultItem[]): void {
@@ -78,6 +86,8 @@ export function createVaultItem(input: VaultItemInput, now = new Date()): VaultI
     hiddenFields: cloneHiddenFields(input.hiddenFields),
     notes: input.notes,
     updatedAt: timestamp(now),
+    ...(input.favorite === undefined ? {} : { favorite: input.favorite }),
+    ...(input.passwordHistory === undefined ? {} : { passwordHistory: input.passwordHistory.map((entry) => ({ ...entry })) }),
   };
   return cloneItem(item);
 }
@@ -97,6 +107,7 @@ export function updateVaultItem(
   id: string,
   updates: VaultItemUpdates,
   now = new Date(),
+  options: { trackPasswordHistory?: boolean } = {},
 ): VaultItem[] {
   assertItems(items);
   if (typeof id !== "string" || id.length === 0) throw new TypeError("条目 id 不能为空。");
@@ -105,12 +116,18 @@ export function updateVaultItem(
   if (index < 0) throw new RangeError(`找不到 id 为 ${id} 的保险库条目。`);
 
   const current = cloneItem(items[index]);
+  const updatedAt = timestamp(now);
+  const passwordChanged = updates.password !== undefined && updates.password !== current.password;
+  const history = passwordChanged && options.trackPasswordHistory !== false && current.password.length > 0
+    ? [{ password: current.password, changedAt: updatedAt }, ...(current.passwordHistory ?? [])].slice(0, 5)
+    : current.passwordHistory;
   const next: VaultItem = {
     ...current,
     ...updates,
     id: current.id,
-    updatedAt: timestamp(now),
+    updatedAt,
     hiddenFields: updates.hiddenFields === undefined ? current.hiddenFields : cloneHiddenFields(updates.hiddenFields),
+    ...(history === undefined ? {} : { passwordHistory: history.map((entry) => ({ ...entry })) }),
   };
   return items.map((item, itemIndex) => (itemIndex === index ? cloneItem(next) : cloneItem(item)));
 }
@@ -162,25 +179,104 @@ export function mergeVaultItems(existing: VaultItem[], incoming: VaultItem[]): V
   return merged;
 }
 
-/** Generate a cryptographically secure password with each character class represented. */
-export function generateStrongPassword(length = 16): string {
-  if (!Number.isSafeInteger(length) || length < 4 || length > MAX_PASSWORD_LENGTH) {
-    throw new RangeError(`密码长度必须是 4 到 ${MAX_PASSWORD_LENGTH} 之间的整数。`);
-  }
+/** Generate a cryptographically secure password with unbiased sampling. */
+export function generateStrongPassword(lengthOrOptions: number | PasswordGeneratorOptions = 16): string {
+  const options = typeof lengthOrOptions === "number" ? { length: lengthOrOptions } : lengthOrOptions;
+  if (!options || typeof options !== "object") throw new TypeError("密码生成选项无效。");
+  const length = options.length ?? 16;
+  if (!Number.isSafeInteger(length) || length < 4 || length > MAX_PASSWORD_LENGTH) throw new RangeError(`密码长度必须是 4 到 ${MAX_PASSWORD_LENGTH} 之间的整数。`);
+  const classes = [
+    options.lowercase === false ? "" : LOWERCASE,
+    options.uppercase === false ? "" : UPPERCASE,
+    options.numbers === false ? "" : DIGITS,
+    options.symbols === false ? "" : SYMBOLS,
+  ].map((characters) => options.excludeAmbiguous ? [...characters].filter((character) => !AMBIGUOUS_CHARACTERS.has(character)).join("") : characters).filter(Boolean);
+  if (classes.length === 0) throw new RangeError("至少启用一种密码字符类型。");
+  if (length < classes.length) throw new RangeError("密码长度不能小于启用的字符类型数量。");
   if (!globalThis.crypto?.getRandomValues) throw new Error("当前环境不支持安全随机数生成。");
 
-  const characters = [
-    LOWERCASE[randomIndex(LOWERCASE.length)],
-    UPPERCASE[randomIndex(UPPERCASE.length)],
-    DIGITS[randomIndex(DIGITS.length)],
-    SYMBOLS[randomIndex(SYMBOLS.length)],
-  ];
+  const pool = classes.join("");
+  const characters = classes.map((characterClass) => characterClass[randomIndex(characterClass.length)]);
   while (characters.length < length) {
-    characters.push(ALL_CHARACTERS[randomIndex(ALL_CHARACTERS.length)]);
+    characters.push(pool[randomIndex(pool.length)]);
   }
   for (let index = characters.length - 1; index > 0; index -= 1) {
     const swapIndex = randomIndex(index + 1);
     [characters[index], characters[swapIndex]] = [characters[swapIndex], characters[index]];
   }
   return characters.join("");
+}
+
+/** Estimate password strength without sending or persisting the supplied text. */
+export function evaluatePasswordStrength(password: string): PasswordStrengthEvaluation {
+  if (typeof password !== "string") throw new TypeError("密码必须是字符串。");
+  let poolSize = 0;
+  if (/[a-z]/.test(password)) poolSize += 26;
+  if (/[A-Z]/.test(password)) poolSize += 26;
+  if (/\d/.test(password)) poolSize += 10;
+  if (/[^a-zA-Z0-9]/.test(password)) poolSize += 32;
+  const entropyBits = password.length && poolSize ? Math.round(password.length * Math.log2(poolSize)) : 0;
+  const feedback: string[] = [];
+  if (password.length < 12) feedback.push("建议使用至少 12 个字符。");
+  if (poolSize < 62) feedback.push("混合使用大小写字母、数字和符号。");
+  if (/(.)\1{2,}/u.test(password)) feedback.push("避免连续重复字符。");
+  if (/^(?:password|123456|qwerty)/i.test(password)) feedback.push("避免常见密码模式。");
+  const score: PasswordStrengthEvaluation["score"] = password.length < 8 || entropyBits < 28 ? 0 : entropyBits < 45 ? 1 : entropyBits < 65 ? 2 : entropyBits < 90 ? 3 : 4;
+  const labels = ["非常弱", "较弱", "一般", "较强", "很强"] as const;
+  return { score, label: labels[score], entropyBits, feedback };
+}
+
+/** Toggle favorite without mutating the source list. */
+export function toggleVaultItemFavorite(items: VaultItem[], id: string, now = new Date()): VaultItem[] {
+  assertItems(items);
+  if (typeof id !== "string" || id.length === 0) throw new TypeError("条目 id 不能为空。");
+  const item = items.find((candidate) => candidate.id === id);
+  if (!item) throw new RangeError(`找不到 id 为 ${id} 的保险库条目。`);
+  return updateVaultItem(items, id, { favorite: !item.favorite }, now);
+}
+
+/** Create an independent copy with a fresh id and no inherited password history. */
+export function cloneVaultItem(item: VaultItem, now = new Date()): VaultItem {
+  const safe = cloneItem(item);
+  return createVaultItem({
+    folder: safe.folder,
+    name: `${safe.name}（副本）`,
+    uri: safe.uri,
+    username: safe.username,
+    password: safe.password,
+    hiddenFields: safe.hiddenFields,
+    notes: safe.notes,
+    favorite: false,
+    passwordHistory: [],
+  }, now);
+}
+
+/** Sort favorites first, then by recency or locale-aware name; source order breaks ties. */
+export function sortVaultItems(items: VaultItem[], mode: VaultItemSortMode = "updatedAt"): VaultItem[] {
+  assertItems(items);
+  if (mode !== "updatedAt" && mode !== "name") throw new TypeError("不支持的保险库排序方式。");
+  return items.map((item, index) => ({ item: cloneItem(item), index })).sort((left, right) => {
+    const favoriteOrder = Number(Boolean(right.item.favorite)) - Number(Boolean(left.item.favorite));
+    if (favoriteOrder) return favoriteOrder;
+    const order = mode === "name"
+      ? left.item.name.localeCompare(right.item.name, "zh-CN", { sensitivity: "base" })
+      : Date.parse(right.item.updatedAt) - Date.parse(left.item.updatedAt);
+    return order || left.index - right.index;
+  }).map(({ item }) => item);
+}
+
+/** Export all standard fields as RFC 4180-compatible 11-column Bitwarden CSV. */
+export function exportVaultAsBitwardenCsv(items: VaultItem[]): string {
+  assertItems(items);
+  const headers = ["folder", "favorite", "type", "name", "notes", "fields", "reprompt", "login_uri", "login_username", "login_password", "login_totp"];
+  const escape = (value: string) => /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const metadata = new Set(["favorite", "type", "Imported folder", "reprompt", "login_totp"]);
+  const rows = items.map((raw) => {
+    const item = cloneItem(raw);
+    const fields = item.hiddenFields.filter((field) => !metadata.has(field.name)).map((field) => `${field.name}: ${field.value}`).join("\n");
+    const hidden = new Map(item.hiddenFields.filter((field) => metadata.has(field.name)).map((field) => [field.name, field.value]));
+    const favorite = item.favorite === undefined ? hidden.get("favorite") ?? "0" : item.favorite ? "1" : "0";
+    return [item.folder, favorite, hidden.get("type") ?? "login", item.name, item.notes, fields, hidden.get("reprompt") ?? "0", item.uri, item.username, item.password, hidden.get("login_totp") ?? ""].map(escape).join(",");
+  });
+  return `${headers.join(",")}\r\n${rows.map((row) => `${row}\r\n`).join("")}`;
 }

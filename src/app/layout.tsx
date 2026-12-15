@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   description:
     "本地优先的零知识加密密码保险库：PBKDF2 60 万次派生 + AES-256-GCM 整库加密，支持离线使用与 .cvault 密文接力。",
   applicationName: "CipherVault",
+  manifest: "/manifest.webmanifest",
   robots: { index: false, follow: false },
   appleWebApp: {
     capable: true,
