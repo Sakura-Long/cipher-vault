@@ -108,7 +108,7 @@ cipher-vault/
   - [x] 5.2 工作台便利操作大升级与双端 UI 适配：接入 `vault-storage.ts`；新增快捷“速记密码”模式、密码生成器滑块与字符开关、卡片星标置顶+快捷复制+复制账号并打开网址+一键克隆+一键换密（含查看/复制历史密码）、快速切换分类、搜索 `/` 快捷键与一键清空、排序与「仅看收藏」筛选、备份提醒横幅（记录上次 `.cvault` 导出状态）；集成 Capacitor StatusBar / Filesystem / Share 导出 `.cvault` 与安全区适配 `[Owner: @杂务编程]` `[Branch: main]`
   - [x] 5.3 Windows 桌面端安装包架构：`electron/main.cjs` + `electron/preload.cjs` + `electron-builder.yml`（NSIS 安装向导，允许自选安装路径；密文强制保存在 `<安装目录>\data\ciphervault.cvault`，若遇目录无写权限给予明确错误提示；严格 `contextIsolation: true, nodeIntegration: false, sandbox: true`，主进程只读写 `EncryptedEnvelope` 密文；`package.json` 新增 `desktop:build` 脚本） `[Owner: @精悍开发]` `[Branch: main]`
   - [x] 5.4 双端真机安装包构建与落盘验证：按本机工具链（`npmmirror` + `ELECTRON_MIRROR` + `JDK 21` + `Android SDK 35` + 华为云 Gradle 8.11.1 镜像 + Android 15 `windowOptOutEdgeToEdgeEnforcement` 修复）完成 Windows NSIS `.exe` 安装包与 Android `.apk` 编译（用 `apksigner verify` 校验签名与内嵌资源），补充 `.gitignore` 构建忽略项 `[Owner: @杂务主管]` `[Branch: main]`
-  - [ ] 5.5 扩充单元测试与跨端一致性验收：扩展 `tests/vault-ops.test.ts`（覆盖历史密码保留、收藏/克隆/排序、定制强密码与强度评估、CSV 导出无损回环、模拟 Android 导出 `.cvault` 到桌面端密码校验导入），运行 `npm test`、`npm run lint`、`npx tsc --noEmit`、`npm run build` 与静态构建确认全绿 `[Owner: @本地哨兵]` `[Branch: main]`
+  - [x] 5.5 扩充单元测试与跨端一致性验收：扩展 `tests/vault-ops.test.ts`（覆盖历史密码保留、收藏/克隆/排序、定制强密码与强度评估、CSV 导出无损回环、模拟 Android 导出 `.cvault` 到桌面端密码校验导入），运行 `npm test`、`npm run lint`、`npx tsc --noEmit`、`npm run build` 与静态构建确认全绿 `[Owner: @本地哨兵]` `[Branch: main]`
   - [ ] 5.6 Phase 5 终审与安全收口：核查桌面端安装目录数据落盘路径、Electron IPC 最小权限、Android 与 PC 端 `.cvault` 格式与加解密参数 100% 统一、`main` 分支干净 `[Owner: @精悍开发]` `[Branch: main]`
 
 ## 6. Phase 4 离线跨端与密文接力规范
