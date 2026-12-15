@@ -1,0 +1,32 @@
+appId: com.ciphervault.desktop
+productName: CipherVault
+artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
+directories:
+  output: release
+  buildResources: build-resources
+files:
+  - package.json
+  - electron/**/*
+  - out/**/*
+  - "!node_modules/**/*"
+  - "!src/**/*"
+  - "!tests/**/*"
+  - "!prisma/**/*"
+  - "!storage/**/*"
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  allowElevation: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
