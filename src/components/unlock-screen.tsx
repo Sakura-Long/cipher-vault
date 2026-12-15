@@ -130,7 +130,7 @@ export function UnlockScreen({
       : "正在校验并解密…";
 
   return (
-    <main className="relative flex min-h-screen flex-1 items-center justify-center overflow-hidden px-4 py-8 sm:py-10">
+    <main className="relative flex min-h-screen flex-1 items-center justify-center overflow-hidden px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))] sm:py-10">
       <div
         className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[36rem] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl"
         aria-hidden="true"
@@ -183,7 +183,7 @@ export function UnlockScreen({
         </div>
         <p className="mt-2 text-center text-[11px] leading-relaxed text-slate-500">
           {isLocal
-            ? "默认模式 · 免网关口令，密文仅保存在本机浏览器 IndexedDB，断网也能用"
+            ? "默认模式 · 免网关口令，密文仅保存在本机存储（浏览器 IndexedDB / 桌面与 Android 私有文件），断网也能用"
             : "需输入网关口令，密文保存到你的私有服务器（SQLite 仅存单一密文包）"}
         </p>
 
@@ -200,8 +200,8 @@ export function UnlockScreen({
           <div className="mt-5 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm leading-relaxed text-emerald-100">
             {isLocal ? (
               <>
-                本机还没有本地离线库。请设定至少 8 位主密码并再次输入确认；创建后密文只保存在本机浏览器
-                IndexedDB，无需网关口令。
+                本机还没有本地离线库。请设定至少 8 位主密码并再次输入确认；创建后密文只保存在本机存储（浏览器
+                IndexedDB / 桌面与 Android 应用私有文件），无需网关口令。
               </>
             ) : (
               <>

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { NativePlatformBootstrap } from "@/components/native-bootstrap";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import "./globals.css";
 
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
       <body className="flex min-h-full flex-col bg-[#070b14] text-slate-100">
+        <NativePlatformBootstrap />
         <ServiceWorkerRegister />
         {children}
       </body>

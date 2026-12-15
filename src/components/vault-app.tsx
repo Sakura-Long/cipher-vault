@@ -6,11 +6,14 @@ import { UnlockScreen, type LocalVaultStatus } from "@/components/unlock-screen"
 import { VaultWorkbench } from "@/components/vault-workbench";
 import { VaultApiError, authenticateGateway, fetchVault, saveVault } from "@/lib/api-client";
 import { VaultDecryptionError, decryptVault, encryptVault, parseCvault } from "@/lib/crypto";
-import { loadLocalVault, reencryptAndSaveLocalVault, saveLocalVault } from "@/lib/local-vault";
-import type { EncryptedEnvelope, VaultItem, VaultMode } from "@/types/vault";
+import { createVaultStorageAdapter, detectVaultStorageRuntime, type VaultStorageAdapter } from "@/lib/vault-storage";
+import type { EncryptedEnvelope, VaultItem, VaultMode, VaultStorageRuntime } from "@/types/vault";
 
 interface OpenSession {
   mode: VaultMode;
+  runtime: VaultStorageRuntime;
+  /** Local encrypted-envelope storage adapter (Electron / Capacitor / IndexedDB); null in server mode. */
+  storage: VaultStorageAdapter | null;
   /** Gateway token for server mode; always "" in local mode. */
   token: string;
   masterPassword: string;
@@ -36,6 +39,11 @@ function isMissingVault(value: unknown): value is { exists: false } {
   );
 }
 
+/** Local mode uses the cross-platform adapter: Electron file, Capacitor private file, or Web IndexedDB. */
+function getLocalAdapter(): VaultStorageAdapter {
+  return createVaultStorageAdapter(detectVaultStorageRuntime("local"));
+}
+
 export function VaultApp() {
   const [mode, setMode] = useState<VaultMode>("local");
   const [session, setSession] = useState<OpenSession | null>(null);
@@ -51,13 +59,14 @@ export function VaultApp() {
   const [localCheckNonce, setLocalCheckNonce] = useState(0);
   const [pendingCvault, setPendingCvault] = useState<PendingCvault | null>(null);
 
-  // Detect whether this browser already holds an encrypted local vault in IndexedDB.
+  // Detect whether this device already holds an encrypted local vault via the cross-platform adapter.
   useEffect(() => {
     let cancelled = false;
-    loadLocalVault()
-      .then((envelope) => {
+    Promise.resolve()
+      .then(() => getLocalAdapter().has())
+      .then((exists) => {
         if (cancelled) return;
-        setLocalStatus(envelope ? "exists" : "empty");
+        setLocalStatus(exists ? "exists" : "empty");
         setLocalError(null);
       })
       .catch((loadError: unknown) => {
@@ -129,7 +138,8 @@ export function VaultApp() {
 
     setBusy(true);
     try {
-      const envelope = await loadLocalVault();
+      const adapter = getLocalAdapter();
+      const envelope = await adapter.load();
       if (!envelope) {
         setLocalStatus("empty");
         return;
@@ -138,6 +148,8 @@ export function VaultApp() {
       setLocalStatus("exists");
       setSession({
         mode: "local",
+        runtime: adapter.runtime,
+        storage: adapter,
         token: "",
         masterPassword: passwordInput,
         items,
@@ -166,7 +178,8 @@ export function VaultApp() {
 
     setBusy(true);
     try {
-      const existing = await loadLocalVault();
+      const adapter = getLocalAdapter();
+      const existing = await adapter.load();
       if (existing) {
         setLocalStatus("exists");
         setConfirmPasswordInput("");
@@ -174,10 +187,12 @@ export function VaultApp() {
         return;
       }
       const envelope = await encryptVault([], passwordInput, 1);
-      await saveLocalVault(envelope);
+      await adapter.save(envelope);
       setLocalStatus("exists");
       setSession({
         mode: "local",
+        runtime: adapter.runtime,
+        storage: adapter,
         token: "",
         masterPassword: passwordInput,
         items: [],
@@ -218,6 +233,8 @@ export function VaultApp() {
       const items = await decryptVault(envelope, passwordInput);
       setSession({
         mode: "server",
+        runtime: "web-server",
+        storage: null,
         token: tokenInput,
         masterPassword: passwordInput,
         items,
@@ -254,6 +271,8 @@ export function VaultApp() {
       };
       setSession({
         mode: "server",
+        runtime: "web-server",
+        storage: null,
         token: tokenInput,
         masterPassword: passwordInput,
         items: [],
@@ -308,14 +327,19 @@ export function VaultApp() {
 
   async function handleUnlockCvaultImport(items: VaultItem[], importPassword: string) {
     // Brand-new local vault lineage: fresh salt + IV and revision reset to 1;
-    // the imported .cvault revision is never carried over.
-    const fresh = await reencryptAndSaveLocalVault(items, importPassword);
+    // the imported .cvault revision is never carried over. Saved through the
+    // cross-platform encrypted adapter (Electron file / Capacitor file / IndexedDB).
+    const adapter = getLocalAdapter();
+    const fresh = await encryptVault(items, importPassword, 1);
+    await adapter.save(fresh);
     setMode("local");
     setLocalStatus("exists");
     setLocalError(null);
     setServerSetup(false);
     setSession({
       mode: "local",
+      runtime: adapter.runtime,
+      storage: adapter,
       token: "",
       masterPassword: importPassword,
       items,
@@ -331,6 +355,8 @@ export function VaultApp() {
     return (
       <VaultWorkbench
         mode={session.mode}
+        runtime={session.runtime}
+        storage={session.storage}
         token={session.token}
         masterPassword={session.masterPassword}
         items={session.items}

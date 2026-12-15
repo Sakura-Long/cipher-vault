@@ -11,19 +11,32 @@ import {
   type ReactNode,
 } from "react";
 import { CvaultImportDialog, type PendingCvault } from "@/components/cvault-import-dialog";
-import { VaultItemModal } from "@/components/vault-item-modal";
+import { PasswordStrengthMeter, QuickCaptureModal, VaultItemModal } from "@/components/vault-item-modal";
 import { VaultApiError, fetchVault, saveVault } from "@/lib/api-client";
-import { VaultDecryptionError, decryptVault, encryptVault, parseCvault, serializeCvault } from "@/lib/crypto";
+import { VaultDecryptionError, decryptVault, encryptVault, parseCvault } from "@/lib/crypto";
 import { parseBitwardenCsv } from "@/lib/csv-importer";
-import { saveLocalVault } from "@/lib/local-vault";
-import { createVaultItem, deleteVaultItem, mergeVaultItems, updateVaultItem } from "@/lib/vault-ops";
+import { exportCvaultBackup } from "@/lib/cvault-export";
+import {
+  cloneVaultItem,
+  createVaultItem,
+  deleteVaultItem,
+  evaluatePasswordStrength,
+  generateStrongPassword,
+  mergeVaultItems,
+  sortVaultItems,
+  toggleVaultItemFavorite,
+  updateVaultItem,
+} from "@/lib/vault-ops";
+import type { VaultStorageAdapter } from "@/lib/vault-storage";
 import {
   VAULT_FOLDERS,
   type EncryptedEnvelope,
   type VaultFolder,
   type VaultItem,
   type VaultItemInput,
+  type VaultItemSortMode,
   type VaultMode,
+  type VaultStorageRuntime,
 } from "@/types/vault";
 
 const CLIPBOARD_CLEAR_SECONDS = 30;
@@ -31,14 +44,19 @@ const INACTIVITY_LOCK_MS = 5 * 60 * 1000;
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
 const MAX_CVAULT_BYTES = 10 * 1024 * 1024;
 const MIN_MASTER_PASSWORD_LENGTH = 8;
+const BACKUP_REMINDER_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Only a non-sensitive "last .cvault export" timestamp is stored here; never secrets or vault data. */
+const LAST_EXPORT_STORAGE_KEY = "cipher-vault:last-cvault-export-at";
 
 type FolderFilter = "all" | VaultFolder;
-type BusyAction = null | "csv" | "refresh" | "save" | "delete" | "password" | "cvault";
-type ItemModalState = { mode: "create" } | { mode: "edit"; item: VaultItem };
+type BusyAction = null | "csv" | "refresh" | "save" | "delete" | "password" | "cvault" | "export" | "rotate";
+type ItemModalState = { mode: "create"; quick?: boolean } | { mode: "edit"; item: VaultItem };
 type CvaultStrategy = "merge" | "replace";
 
 interface VaultWorkbenchProps {
   mode: VaultMode;
+  runtime: VaultStorageRuntime;
+  storage: VaultStorageAdapter | null;
   token: string;
   masterPassword: string;
   items: VaultItem[];
@@ -48,10 +66,43 @@ interface VaultWorkbenchProps {
   onLock: (reason?: string) => void;
 }
 
+const RUNTIME_LABELS: Record<VaultStorageRuntime, string> = {
+  electron: "Electron 本地文件",
+  capacitor: "Android 本地文件",
+  "web-local": "本地离线库",
+  "web-server": "私有服务端",
+};
+
 const toolbarButtonClass =
   "inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:border-white/20 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm";
 const primaryToolbarButtonClass =
   "inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2.5 text-xs font-medium text-emerald-100 transition hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm";
+const quickToolbarButtonClass =
+  "inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs font-medium text-amber-100 transition hover:bg-amber-400/20 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm";
+const cardActionClass =
+  "rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-emerald-400/40 hover:text-emerald-200 disabled:cursor-not-allowed disabled:opacity-40";
+const cardActionPrimaryClass =
+  "rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40";
+const cardActionDangerClass =
+  "rounded-lg border border-rose-400/20 bg-rose-500/5 px-2.5 py-1.5 text-xs text-rose-200 transition hover:bg-rose-500/15 disabled:cursor-not-allowed disabled:opacity-40";
+
+function readLastExportAt(): string | null {
+  try {
+    const value = window.localStorage.getItem(LAST_EXPORT_STORAGE_KEY);
+    if (!value) return null;
+    return Number.isFinite(Date.parse(value)) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastExportAt(isoTimestamp: string): void {
+  try {
+    window.localStorage.setItem(LAST_EXPORT_STORAGE_KEY, isoTimestamp);
+  } catch {
+    // Storage may be unavailable (private mode / quota); the reminder simply stays visible.
+  }
+}
 
 function matchesFuzzy(text: string, token: string): boolean {
   if (text.includes(token)) return true;
@@ -147,6 +198,20 @@ function EyeIcon({ visible }: { visible: boolean }) {
       />
       <circle cx="12" cy="12" r="2.7" stroke="currentColor" strokeWidth="1.7" />
       {visible ? <path d="M4 4l16 16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /> : null}
+    </svg>
+  );
+}
+
+function StarIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+      <path
+        d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6z"
+        fill={filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -383,8 +448,146 @@ function ChangePasswordDialog({
   );
 }
 
+function RotatePasswordDialog({
+  item,
+  submitting,
+  onCancel,
+  onSubmit,
+}: {
+  item: VaultItem;
+  submitting: boolean;
+  onCancel: () => void;
+  onSubmit: (newPassword: string) => Promise<void>;
+}) {
+  const [newPassword, setNewPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !submitting) onCancel();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onCancel, submitting]);
+
+  function handleGenerate() {
+    try {
+      setNewPassword(generateStrongPassword({ length: 20 }));
+      setShowPassword(true);
+      setError(null);
+    } catch (generateError) {
+      setError(generateError instanceof Error ? generateError.message : "生成强密码失败。");
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setError(null);
+    if (!newPassword) {
+      setError("请输入新密码，或点击生成强密码。");
+      return;
+    }
+    if (newPassword === item.password) {
+      setError("新密码不能与当前密码相同。");
+      return;
+    }
+    try {
+      await onSubmit(newPassword);
+    } catch (submitError) {
+      setError(describeError(submitError));
+    }
+  }
+
+  const strength = newPassword ? evaluatePasswordStrength(newPassword) : null;
+  const inputClass =
+    "w-full rounded-xl border border-white/10 bg-slate-950/60 px-3.5 py-3 text-base text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 disabled:opacity-60 sm:text-sm";
+
+  return (
+    <ModalShell
+      title="一键换密"
+      subtitle={`为「${item.name || "未命名条目"}」设置新密码；当前密码会自动保留到历史密码（最多 5 条），并整库重新加密保存。`}
+      onClose={onCancel}
+      closeDisabled={submitting}
+    >
+      <form className="mt-5 space-y-4" onSubmit={handleSubmit} autoComplete="off" noValidate>
+        <div>
+          <label htmlFor="rotate-password" className="mb-1.5 block text-xs font-medium text-slate-400">
+            新密码
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="rotate-password"
+              type={showPassword ? "text" : "password"}
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              placeholder="输入新密码或一键生成 20 位强密码"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              disabled={submitting}
+              className={`${inputClass} font-mono`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              disabled={submitting}
+              aria-label={showPassword ? "隐藏新密码明文" : "显示新密码明文"}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] text-slate-300 transition hover:border-emerald-400/40 hover:text-emerald-200 disabled:opacity-50"
+            >
+              <EyeIcon visible={showPassword} />
+            </button>
+          </div>
+          {strength ? <PasswordStrengthMeter evaluation={strength} /> : null}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={submitting}
+              className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-400/20 disabled:opacity-50"
+            >
+              生成 20 位强密码
+            </button>
+            <span className="text-[11px] text-slate-600">旧密码会自动进入历史密码，可在卡片中查看或复制</span>
+          </div>
+        </div>
+
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm leading-relaxed text-rose-200"
+          >
+            {error}
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={submitting}
+            className="rounded-xl border border-white/10 px-4 py-2.5 text-sm text-slate-300 transition hover:bg-white/5 disabled:opacity-50"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/15 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {submitting ? "正在重新加密保存…" : "确认更换密码"}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
 export function VaultWorkbench({
   mode,
+  runtime,
+  storage,
   token,
   masterPassword,
   items,
@@ -395,6 +598,8 @@ export function VaultWorkbench({
 }: VaultWorkbenchProps) {
   const [query, setQuery] = useState("");
   const [activeFolder, setActiveFolder] = useState<FolderFilter>("all");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<VaultItemSortMode>("updatedAt");
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -406,10 +611,16 @@ export function VaultWorkbench({
   const [itemModalError, setItemModalError] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [rotateItem, setRotateItem] = useState<VaultItem | null>(null);
   const [pendingCvault, setPendingCvault] = useState<PendingCvault | null>(null);
+  const [lastExportAt, setLastExportAt] = useState<string | null>(null);
+  const [backupReferenceTime, setBackupReferenceTime] = useState(0);
+  const [backupStatusLoaded, setBackupStatusLoaded] = useState(false);
+  const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
 
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const cvaultInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const clearTimerRef = useRef<number | null>(null);
   const copiedValueRef = useRef<string | null>(null);
   const copiedKeyTimerRef = useRef<number | null>(null);
@@ -500,6 +711,46 @@ export function VaultWorkbench({
     [showToast],
   );
 
+  // Load the last .cvault export timestamp (non-sensitive metadata only).
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => readLastExportAt())
+      .then((stored) => {
+        if (cancelled) return;
+        setLastExportAt(stored);
+        setBackupReferenceTime(Date.now());
+        setBackupStatusLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBackupReferenceTime(Date.now());
+          setBackupStatusLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Keyboard shortcut: "/" focuses the live search box when no modal is open.
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (itemModal || passwordDialogOpen || pendingCvault || rotateItem) return;
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tagName = target.tagName.toLowerCase();
+        if (tagName === "input" || tagName === "textarea" || tagName === "select" || target.isContentEditable) return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [itemModal, passwordDialogOpen, pendingCvault, rotateItem]);
+
   // 5 minutes without user activity locks the vault and clears in-memory secrets.
   useEffect(() => {
     let timer = window.setTimeout(() => onLock("已因 5 分钟无操作自动锁定。"), INACTIVITY_LOCK_MS);
@@ -551,9 +802,12 @@ export function VaultWorkbench({
     return counts;
   }, [items]);
 
+  const favoriteCount = useMemo(() => items.filter((item) => item.favorite).length, [items]);
+
   const filteredItems = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter((item) => {
+    const matched = items.filter((item) => {
+      if (favoritesOnly && !item.favorite) return false;
       if (activeFolder !== "all" && item.folder !== activeFolder) return false;
       if (tokens.length === 0) return true;
       const haystack = [
@@ -568,7 +822,8 @@ export function VaultWorkbench({
         .toLowerCase();
       return tokens.every((part) => matchesFuzzy(haystack, part));
     });
-  }, [items, activeFolder, query]);
+    return sortVaultItems(matched, sortMode);
+  }, [items, activeFolder, query, favoritesOnly, sortMode]);
 
   const groupedItems = useMemo(() => {
     return VAULT_FOLDERS.map((folder) => ({
@@ -577,10 +832,17 @@ export function VaultWorkbench({
     })).filter((group) => group.entries.length > 0 || activeFolder === group.folder);
   }, [filteredItems, activeFolder]);
 
+  const lastExportTime = lastExportAt ? Date.parse(lastExportAt) : Number.NaN;
+  const backupReminderDue =
+    backupStatusLoaded &&
+    !backupBannerDismissed &&
+    (!Number.isFinite(lastExportTime) || backupReferenceTime - lastExportTime > BACKUP_REMINDER_AGE_MS);
+
   /**
    * Encrypt the whole next item list with the current (or new) master password,
-   * generating a fresh random salt + IV every time, then persist it to
-   * IndexedDB (local mode) or the private server with optimistic locking (server mode).
+   * generating a fresh random salt + IV every time, then persist it to the
+   * cross-platform encrypted adapter (Electron / Capacitor / IndexedDB) or the
+   * private server with optimistic locking.
    */
   async function saveVaultItems(
     nextItems: VaultItem[],
@@ -589,7 +851,8 @@ export function VaultWorkbench({
     const password = options?.newMasterPassword ?? masterPassword;
     const draft = await encryptVault(nextItems, password, envelope.revision + 1);
     if (mode === "local") {
-      await saveLocalVault(draft);
+      if (!storage) throw new Error("本地保险库存储适配器不可用，请重新解锁。");
+      await storage.save(draft);
       return { items: nextItems, envelope: draft };
     }
     const saved = await saveVault(token, envelope.revision, draft);
@@ -661,11 +924,12 @@ export function VaultWorkbench({
   }
 
   async function handleItemSubmit(input: VaultItemInput) {
-    if (!itemModal || isBusy) return;
+    const currentModal = itemModal;
+    if (!currentModal || isBusy) return;
     setItemModalError(null);
     setError(null);
     setBusyAction("save");
-    const editingId = itemModal.mode === "edit" ? itemModal.item.id : null;
+    const editingId = currentModal.mode === "edit" ? currentModal.item.id : null;
     try {
       const nextItems = editingId
         ? updateVaultItem(items, editingId, input)
@@ -677,7 +941,13 @@ export function VaultWorkbench({
         setDeleteConfirmId((current) => (current === editingId ? null : current));
       }
       setItemModal(null);
-      showToast(editingId ? "条目已更新并重新加密保存。" : "新条目已创建并加密保存。");
+      showToast(
+        editingId
+          ? "条目已更新并重新加密保存。"
+          : currentModal.mode === "create" && currentModal.quick
+            ? "速记密码已创建并加密保存。"
+            : "新条目已创建并加密保存。",
+      );
     } catch (submitError) {
       setItemModalError(recordPersistError(submitError));
     } finally {
@@ -700,6 +970,66 @@ export function VaultWorkbench({
       setError(recordPersistError(deleteError));
     } finally {
       setBusyAction(null);
+    }
+  }
+
+  async function handleToggleFavorite(itemId: string) {
+    if (isBusy) return;
+    setError(null);
+    setBusyAction("save");
+    try {
+      const nextItems = toggleVaultItemFavorite(items, itemId);
+      const result = await saveVaultItems(nextItems);
+      onSessionChange(result.items, result.envelope);
+      const changed = result.items.find((item) => item.id === itemId);
+      showToast(changed?.favorite ? "已加星标并置顶。" : "已取消星标。");
+    } catch (favoriteError) {
+      setError(recordPersistError(favoriteError));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleCloneItem(item: VaultItem) {
+    if (isBusy) return;
+    setError(null);
+    setBusyAction("save");
+    try {
+      const copy = cloneVaultItem(item);
+      const result = await saveVaultItems([...items, copy]);
+      onSessionChange(result.items, result.envelope);
+      showToast("已克隆条目并重新加密保存。");
+    } catch (cloneError) {
+      setError(recordPersistError(cloneError));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleRotatePassword(itemId: string, newPassword: string): Promise<void> {
+    setError(null);
+    setBusyAction("rotate");
+    try {
+      const nextItems = updateVaultItem(items, itemId, { password: newPassword });
+      const result = await saveVaultItems(nextItems);
+      onSessionChange(result.items, result.envelope);
+      clearRevealedForItem(itemId);
+      setRotateItem(null);
+      showToast("密码已更换并重新加密保存，旧密码已保留在历史密码中。");
+    } catch (rotateError) {
+      recordPersistError(rotateError);
+      throw rotateError;
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function handleOpenWithAccount(item: VaultItem, linkUrl: string) {
+    window.open(linkUrl, "_blank", "noopener,noreferrer");
+    if (item.username) {
+      void handleCopy(item.username, `${item.id}:username`, "用户名");
+    } else {
+      showToast("已在新窗口打开网址。");
     }
   }
 
@@ -765,36 +1095,45 @@ export function VaultWorkbench({
     }
   }
 
-  function handleExportCvault() {
+  async function handleExportCvault() {
+    if (isBusy) return;
     setError(null);
+    setBusyAction("export");
     try {
-      const serialized = serializeCvault(envelope);
-      const blob = new Blob([serialized], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const stamp = new Date()
-        .toISOString()
-        .replace(/\.\d+Z$/, "")
-        .replace(/[-:]/g, "")
-        .replace("T", "-");
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `ciphervault-${stamp}.cvault`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("已导出 .cvault 离线加密备份（仅含密文与版本/时间戳，不含明文条目）。");
+      const result = await exportCvaultBackup(envelope);
+      if (result.canceled) {
+        showToast("已取消导出。");
+        return;
+      }
+      const exportedAt = new Date().toISOString();
+      writeLastExportAt(exportedAt);
+      setLastExportAt(exportedAt);
+      setBackupReferenceTime(Date.parse(exportedAt));
+      showToast(
+        result.method === "native-share"
+          ? `已生成 ${result.fileName} 并通过系统分享导出。`
+          : "已导出 .cvault 离线加密备份（仅含密文与版本/时间戳，不含明文条目）。",
+      );
     } catch (exportError) {
       setError(describeError(exportError));
+    } finally {
+      setBusyAction(null);
     }
+  }
+
+  function resetFilters() {
+    setQuery("");
+    setActiveFolder("all");
+    setFavoritesOnly(false);
   }
 
   const totalItems = items.length;
   const visibleItems = filteredItems.length;
+  const effectiveFolder: VaultFolder = activeFolder === "all" ? VAULT_FOLDERS[0] : activeFolder;
 
   return (
     <div className="flex min-h-screen flex-1 flex-col">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#070b14]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#070b14]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600">
@@ -811,7 +1150,7 @@ export function VaultWorkbench({
               <p className="truncate text-sm font-semibold tracking-tight text-slate-50">CipherVault</p>
               <p className="truncate text-xs text-slate-500">
                 <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" />
-                已解锁 · {mode === "local" ? "本地离线库" : "私有服务端"} · 版本 {envelope.revision}
+                已解锁 · {RUNTIME_LABELS[runtime]} · 版本 {envelope.revision}
               </p>
             </div>
           </div>
@@ -854,6 +1193,28 @@ export function VaultWorkbench({
             onClick={() => {
               setItemModalError(null);
               setDeleteConfirmId(null);
+              setRotateItem(null);
+              setItemModal({ mode: "create", quick: true });
+            }}
+            disabled={isBusy}
+            className={quickToolbarButtonClass}
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
+              <path
+                d="M13 3L5 13.5h6L10 21l9-11.5h-6.2L13 3z"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+            </svg>
+            速记密码
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setItemModalError(null);
+              setDeleteConfirmId(null);
+              setRotateItem(null);
               setItemModal({ mode: "create" });
             }}
             disabled={isBusy}
@@ -880,8 +1241,13 @@ export function VaultWorkbench({
           >
             {busyAction === "cvault" ? "导入中…" : "导入 .cvault"}
           </button>
-          <button type="button" onClick={handleExportCvault} disabled={isBusy} className={toolbarButtonClass}>
-            导出 .cvault
+          <button
+            type="button"
+            onClick={() => void handleExportCvault()}
+            disabled={isBusy}
+            className={toolbarButtonClass}
+          >
+            {busyAction === "export" ? "导出中…" : "导出 .cvault"}
           </button>
           <button
             type="button"
@@ -892,6 +1258,38 @@ export function VaultWorkbench({
             修改主密码
           </button>
         </div>
+
+        {backupReminderDue ? (
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3.5 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-medium">
+                {lastExportAt ? "距离上次导出 .cvault 备份已超过 7 天" : "尚未导出过 .cvault 离线备份"}
+              </p>
+              <p className="mt-0.5 text-xs leading-relaxed text-amber-200/80">
+                {lastExportAt
+                  ? `上次导出：${formatUpdatedAt(lastExportAt)}。建议更新一份离线密文备份。`
+                  : "建议立即导出 .cvault 密文备份并保存到安全位置，以防设备丢失或浏览器数据被清理。"}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleExportCvault()}
+                disabled={isBusy}
+                className="rounded-xl border border-amber-300/40 bg-amber-300/15 px-3.5 py-2 text-xs font-medium text-amber-100 transition hover:bg-amber-300/25 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+              >
+                {busyAction === "export" ? "导出中…" : "立即导出 .cvault"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBackupBannerDismissed(true)}
+                className="rounded-xl border border-white/10 px-3 py-2 text-xs text-amber-100/80 transition hover:bg-white/5"
+              >
+                稍后提醒
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {conflict ? (
           <div className="flex flex-col gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3.5 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
@@ -941,13 +1339,37 @@ export function VaultWorkbench({
               <path d="M16 16l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
             <input
+              ref={searchInputRef}
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  setQuery("");
+                }
+              }}
               placeholder="实时模糊检索：名称、网址、账号、隐藏字段、备注…"
               aria-label="检索密码条目"
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-4 text-base text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 sm:text-sm"
+              className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-20 text-base text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 sm:text-sm"
             />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="清空搜索"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-slate-400 transition hover:border-white/20 hover:text-slate-200"
+              >
+                清空 ✕
+              </button>
+            ) : (
+              <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-slate-500 sm:block">
+                /
+              </kbd>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -973,40 +1395,80 @@ export function VaultWorkbench({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="分类筛选">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFolder === "all"}
-            onClick={() => setActiveFolder("all")}
-            className={`rounded-xl border px-3 py-2 text-xs font-medium transition sm:px-3.5 sm:text-sm ${
-              activeFolder === "all"
-                ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-100"
-                : "border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/20 hover:text-slate-200"
-            }`}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            className="-mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 pb-1"
+            role="tablist"
+            aria-label="分类筛选"
           >
-            全部
-            <span className="ml-1.5 rounded-md bg-black/25 px-1.5 py-0.5 text-[11px] text-slate-300">{totalItems}</span>
-          </button>
-          {VAULT_FOLDERS.map((folder) => (
             <button
-              key={folder}
               type="button"
               role="tab"
-              aria-selected={activeFolder === folder}
-              onClick={() => setActiveFolder(folder)}
-              className={`rounded-xl border px-3 py-2 text-xs font-medium transition sm:px-3.5 sm:text-sm ${
-                activeFolder === folder
+              aria-selected={activeFolder === "all"}
+              onClick={() => setActiveFolder("all")}
+              className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-medium transition sm:px-3.5 sm:text-sm ${
+                activeFolder === "all"
                   ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-100"
                   : "border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/20 hover:text-slate-200"
               }`}
             >
-              {folder}
+              全部
               <span className="ml-1.5 rounded-md bg-black/25 px-1.5 py-0.5 text-[11px] text-slate-300">
-                {folderCounts.get(folder) ?? 0}
+                {totalItems}
               </span>
             </button>
-          ))}
+            {VAULT_FOLDERS.map((folder) => (
+              <button
+                key={folder}
+                type="button"
+                role="tab"
+                aria-selected={activeFolder === folder}
+                onClick={() => setActiveFolder(folder)}
+                className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-medium transition sm:px-3.5 sm:text-sm ${
+                  activeFolder === folder
+                    ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-100"
+                    : "border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                }`}
+              >
+                {folder}
+                <span className="ml-1.5 rounded-md bg-black/25 px-1.5 py-0.5 text-[11px] text-slate-300">
+                  {folderCounts.get(folder) ?? 0}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((value) => !value)}
+              aria-pressed={favoritesOnly}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition sm:text-sm ${
+                favoritesOnly
+                  ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-400 hover:border-amber-400/30 hover:text-amber-200"
+              }`}
+            >
+              <StarIcon filled={favoritesOnly} />
+              仅看收藏 ({favoriteCount})
+            </button>
+            <label htmlFor="vault-sort" className="ml-1 text-xs text-slate-500">
+              排序
+            </label>
+            <select
+              id="vault-sort"
+              value={sortMode}
+              onChange={(event) => setSortMode(event.target.value as VaultItemSortMode)}
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-200 outline-none transition focus:border-emerald-400/50 sm:text-sm"
+            >
+              <option value="updatedAt" className="bg-slate-900">
+                最近更新
+              </option>
+              <option value="name" className="bg-slate-900">
+                按名称
+              </option>
+            </select>
+          </div>
         </div>
 
         {totalItems === 0 ? (
@@ -1024,7 +1486,7 @@ export function VaultWorkbench({
             </div>
             <h2 className="mt-4 text-lg font-semibold text-slate-100">保险库还是空的</h2>
             <p className="mt-1.5 max-w-md text-sm leading-relaxed text-slate-400">
-              可以直接新建第一条密码，或导入 Bitwarden 11 列标准 CSV / .cvault 加密备份。所有内容会在本地整库加密后保存。
+              可以直接新建第一条密码、用速记模式快速记录，或导入 Bitwarden 11 列标准 CSV / .cvault 加密备份。所有内容会在本地整库加密后保存。
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
               <button
@@ -1040,18 +1502,38 @@ export function VaultWorkbench({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setItemModalError(null);
+                  setItemModal({ mode: "create", quick: true });
+                }}
+                disabled={isBusy}
+                className={quickToolbarButtonClass}
+              >
+                速记密码
+              </button>
+              <button
+                type="button"
                 onClick={() => csvInputRef.current?.click()}
                 disabled={isBusy}
                 className={toolbarButtonClass}
               >
-                {busyAction === "csv" ? "正在加密保存…" : "导入 Bitwarden CSV"}
+                {busyAction === "csv" ? "正在加密保存…" : "导入 CSV"}
               </button>
             </div>
           </div>
         ) : visibleItems === 0 ? (
           <div className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] px-6 py-14 text-center">
-            <p className="text-sm text-slate-300">没有匹配的条目</p>
-            <p className="mt-1 text-xs text-slate-500">试试更换关键词，或切换到「全部」分类。</p>
+            <p className="text-sm text-slate-300">
+              {favoritesOnly ? "当前筛选下没有收藏的条目" : "没有匹配的条目"}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">试试更换关键词，或调整分类 / 收藏筛选。</p>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs text-slate-300 transition hover:border-white/20 hover:text-slate-100"
+            >
+              清空筛选条件
+            </button>
           </div>
         ) : (
           <div className="space-y-8">
@@ -1074,9 +1556,32 @@ export function VaultWorkbench({
                     return (
                       <article
                         key={item.id}
-                        className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 shadow-sm transition hover:border-emerald-400/25 hover:bg-white/[0.045] sm:p-5"
+                        className={`flex flex-col gap-3 rounded-2xl border p-4 shadow-sm transition sm:p-5 ${
+                          item.favorite
+                            ? "border-amber-400/25 bg-amber-400/[0.04] hover:border-amber-400/40"
+                            : "border-white/10 bg-white/[0.03] hover:border-emerald-400/25 hover:bg-white/[0.045]"
+                        }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleFavorite(item.id)}
+                            disabled={isBusy}
+                            aria-pressed={Boolean(item.favorite)}
+                            aria-label={
+                              item.favorite
+                                ? `取消 ${item.name || "条目"} 的星标`
+                                : `为 ${item.name || "条目"} 加星标置顶`
+                            }
+                            title={item.favorite ? "取消星标" : "星标置顶"}
+                            className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                              item.favorite
+                                ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                                : "border-white/10 bg-white/[0.03] text-slate-400 hover:border-amber-400/40 hover:text-amber-200"
+                            }`}
+                          >
+                            <StarIcon filled={Boolean(item.favorite)} />
+                          </button>
                           <div className="min-w-0">
                             <h3 className="break-words text-base font-semibold leading-snug text-slate-50">
                               {item.name || "未命名条目"}
@@ -1087,30 +1592,61 @@ export function VaultWorkbench({
                               </time>
                             ) : null}
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {linkUrl ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                setItemModalError(null);
-                                setDeleteConfirmId(null);
-                                setItemModal({ mode: "edit", item });
-                              }}
+                              onClick={() => handleOpenWithAccount(item, linkUrl)}
                               disabled={isBusy}
-                              className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-emerald-400/40 hover:text-emerald-200 disabled:cursor-not-allowed disabled:opacity-40"
+                              className={cardActionPrimaryClass}
                             >
-                              编辑
+                              {item.username ? "复制账号并打开" : "打开网址"}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirmId((current) => (current === item.id ? null : item.id))
-                              }
-                              disabled={isBusy}
-                              className="rounded-lg border border-rose-400/20 bg-rose-500/5 px-2.5 py-1.5 text-xs text-rose-200 transition hover:bg-rose-500/15 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              删除
-                            </button>
-                          </div>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => void handleCloneItem(item)}
+                            disabled={isBusy}
+                            className={cardActionClass}
+                          >
+                            克隆
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteConfirmId(null);
+                              setRotateItem(item);
+                            }}
+                            disabled={isBusy}
+                            className={cardActionClass}
+                          >
+                            换密
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setItemModalError(null);
+                              setDeleteConfirmId(null);
+                              setRotateItem(null);
+                              setItemModal({ mode: "edit", item });
+                            }}
+                            disabled={isBusy}
+                            className={cardActionClass}
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteConfirmId((current) => (current === item.id ? null : item.id))
+                            }
+                            disabled={isBusy}
+                            className={cardActionDangerClass}
+                          >
+                            删除
+                          </button>
                         </div>
 
                         {deleteConfirmId === item.id ? (
@@ -1271,6 +1807,50 @@ export function VaultWorkbench({
                           })}
                         </dl>
 
+                        {item.passwordHistory && item.passwordHistory.length > 0 ? (
+                          <details className="group rounded-xl border border-white/10 bg-black/20 px-3.5 py-2.5">
+                            <summary className="cursor-pointer select-none text-xs font-medium text-slate-400 transition hover:text-slate-200">
+                              历史密码（{item.passwordHistory.length}）
+                            </summary>
+                            <ul className="mt-2 space-y-2">
+                              {item.passwordHistory.map((entry, historyIndex) => {
+                                const historyKey = `${item.id}:history:${historyIndex}`;
+                                const historyVisible = Boolean(revealed[historyKey]);
+                                return (
+                                  <li key={historyKey} className="flex items-center gap-1.5">
+                                    <span className="w-28 shrink-0 text-[11px] text-slate-500">
+                                      {formatUpdatedAt(entry.changedAt)}
+                                    </span>
+                                    <span
+                                      className={`min-w-0 flex-1 font-mono text-[13px] text-slate-200 ${
+                                        historyVisible ? "break-all" : "truncate tracking-[0.2em] text-slate-300"
+                                      }`}
+                                    >
+                                      {historyVisible ? entry.password : "••••••••••••"}
+                                    </span>
+                                    <RevealButton
+                                      visible={historyVisible}
+                                      label={
+                                        historyVisible
+                                          ? `隐藏 ${item.name || "条目"} 的第 ${historyIndex + 1} 条历史密码`
+                                          : `显示 ${item.name || "条目"} 的第 ${historyIndex + 1} 条历史密码`
+                                      }
+                                      onClick={() => toggleReveal(historyKey)}
+                                    />
+                                    <CopyButton
+                                      copied={copiedKey === historyKey}
+                                      label={`复制 ${item.name || "条目"} 的第 ${historyIndex + 1} 条历史密码`}
+                                      onClick={() =>
+                                        void handleCopy(entry.password, historyKey, `第 ${historyIndex + 1} 条历史密码`)
+                                      }
+                                    />
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </details>
+                        ) : null}
+
                         {item.notes ? (
                           <details className="group rounded-xl border border-white/10 bg-black/20 px-3.5 py-2.5">
                             <summary className="cursor-pointer select-none text-xs font-medium text-slate-400 transition hover:text-slate-200">
@@ -1292,8 +1872,8 @@ export function VaultWorkbench({
       </main>
 
       <footer className="border-t border-white/5 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[11px] leading-relaxed text-slate-600">
-        主密码仅保存在当前页面内存中 · 5 分钟无操作自动锁定 · 剪贴板内容 30 秒后自动清空 ·{" "}
-        {mode === "local" ? "密文仅存于本机 IndexedDB" : "密文存于私有服务端"}
+        主密码仅保存在当前页面内存中 · 5 分钟无操作自动锁定 · 剪贴板内容 30 秒后自动清空 · 按 / 快速搜索 ·{" "}
+        {mode === "local" ? "密文仅存于本机离线库" : "密文存于私有服务端"}
       </footer>
 
       {toast ? (
@@ -1306,19 +1886,34 @@ export function VaultWorkbench({
       ) : null}
 
       {itemModal ? (
-        <VaultItemModal
-          mode={itemModal.mode}
-          initialItem={itemModal.mode === "edit" ? itemModal.item : undefined}
-          submitting={busyAction === "save"}
-          serverError={itemModalError}
-          onCancel={() => {
-            if (!isBusy) {
-              setItemModal(null);
-              setItemModalError(null);
-            }
-          }}
-          onSubmit={(input) => void handleItemSubmit(input)}
-        />
+        itemModal.mode === "create" && itemModal.quick ? (
+          <QuickCaptureModal
+            defaultFolder={effectiveFolder}
+            submitting={busyAction === "save"}
+            serverError={itemModalError}
+            onCancel={() => {
+              if (!isBusy) {
+                setItemModal(null);
+                setItemModalError(null);
+              }
+            }}
+            onSubmit={(input) => void handleItemSubmit(input)}
+          />
+        ) : (
+          <VaultItemModal
+            mode={itemModal.mode}
+            initialItem={itemModal.mode === "edit" ? itemModal.item : undefined}
+            submitting={busyAction === "save"}
+            serverError={itemModalError}
+            onCancel={() => {
+              if (!isBusy) {
+                setItemModal(null);
+                setItemModalError(null);
+              }
+            }}
+            onSubmit={(input) => void handleItemSubmit(input)}
+          />
+        )
       ) : null}
 
       {passwordDialogOpen ? (
@@ -1328,6 +1923,17 @@ export function VaultWorkbench({
             if (!isBusy) setPasswordDialogOpen(false);
           }}
           onSubmit={handleChangeMasterPassword}
+        />
+      ) : null}
+
+      {rotateItem ? (
+        <RotatePasswordDialog
+          item={rotateItem}
+          submitting={busyAction === "rotate"}
+          onCancel={() => {
+            if (!isBusy) setRotateItem(null);
+          }}
+          onSubmit={(newPassword) => handleRotatePassword(rotateItem.id, newPassword)}
         />
       ) : null}
 
