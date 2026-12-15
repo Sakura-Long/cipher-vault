@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Phase 5 native build outputs / Capacitor-copied web assets.
+    "android/**/build/**",
+    "android/.gradle/**",
+    "android/app/src/main/assets/public/**",
+    "android/captures/**",
+    "release/**",
   ]),
 ]);
 
