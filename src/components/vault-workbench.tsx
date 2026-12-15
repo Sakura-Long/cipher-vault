@@ -1170,10 +1170,11 @@ export function VaultWorkbench({
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+        {/* Wildcard accept keeps Android WebView's system picker from hiding custom extensions like .cvault or provider-specific CSV MIME types; both importers validate content strictly. */}
         <input
           ref={csvInputRef}
           type="file"
-          accept=".csv,text/csv"
+          accept="*/*"
           className="hidden"
           onChange={handleCsvSelected}
           aria-label="选择 Bitwarden CSV 文件"
@@ -1181,7 +1182,7 @@ export function VaultWorkbench({
         <input
           ref={cvaultInputRef}
           type="file"
-          accept=".cvault,application/json"
+          accept="*/*"
           className="hidden"
           onChange={handleCvaultFileSelected}
           aria-label="选择 .cvault 加密备份文件"

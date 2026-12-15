@@ -329,10 +329,11 @@ export function UnlockScreen({
         </form>
 
         <div className="mt-5 border-t border-white/10 pt-5">
+          {/* Wildcard accept so Android WebView's file picker shows .cvault files (unknown MIME extension would otherwise be hidden); content is strictly validated by parseCvault. */}
           <input
             ref={cvaultInputRef}
             type="file"
-            accept=".cvault,application/json"
+            accept="*/*"
             className="hidden"
             onChange={handleCvaultChange}
             aria-label="选择 .cvault 加密备份文件"
