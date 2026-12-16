@@ -13,7 +13,8 @@
     "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/path-alias-loader.mjs --test tests/crypto.test.ts tests/vault-ops.test.ts",
     "build:static": "node scripts/build-static.mjs",
     "desktop:dev": "npm run build:static && electron .",
-    "desktop:build": "npm run build:static && electron-builder --win nsis --x64"
+    "desktop:build": "npm run build:static && electron-builder --win nsis --x64",
+    "android:build": "node scripts/build-android.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^7.6.11",
