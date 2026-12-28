@@ -4,6 +4,7 @@ artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
 directories:
   output: release
   buildResources: build-resources
+icon: build-resources/icon.ico
 files:
   - package.json
   - electron/**/*

@@ -6,12 +6,13 @@
  */
 const CACHE_NAME = "cipher-vault-static-v1";
 const SHELL_URL = new URL("/", self.location.origin).href;
-const PRECACHE_URLS = [SHELL_URL, new URL("/icon.svg", self.location.origin).href];
+const PRECACHE_URLS = [SHELL_URL, new URL("/icon.png", self.location.origin).href];
 
 function isStaticAssetPath(pathname) {
   return (
     pathname.startsWith("/_next/static/") ||
-    pathname === "/icon.svg" ||
+    pathname === "/icon.png" ||
+    pathname === "/icon-maskable.png" ||
     pathname === "/favicon.ico" ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/manifest.json"
