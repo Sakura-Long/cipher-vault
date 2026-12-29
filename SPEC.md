@@ -82,34 +82,34 @@ cipher-vault/
 - `GET /api/vault`：校验 Header `X-Access-Token`。返回当前数据库中的 `EncryptedEnvelope`（首次初始化前返回 `{ exists: false }`）。
 - `PUT /api/vault`：校验 Header `X-Access-Token`；检查请求体 `baseRevision === db.revision`（首次初始化时 `baseRevision === 0`）；校验通过则更新 `envelopeJson` 并将 `revision + 1`，返回 `{ revision, updatedAt }`；版本冲突返回 `409`。
 
-## 4. 分阶段原子任务清单
-- [x] **Phase 0（立项蓝图）**：完成 `SPEC.md` 架构设计与分工规划 `[Owner: @架构首席]` `[Branch: main]`
+## 4. 开发里程碑与验收清单
+- [x] **Phase 0（立项蓝图）**：完成 `SPEC.md` 架构设计
 - [x] **Phase 1（加解密与数据解析内核）**：
-  - [x] 1.1 定义 `src/types/vault.ts` 数据结构（支持 `01-核心基建`、`02-金融支付`、`03-开发与业务`、`04-日常低频` 四级分类及隐藏自定义字段） `[Owner: @精悍开发]` `[Branch: feat-crypto-core]`
-  - [x] 1.2 实现 `src/lib/crypto.ts`（PBKDF2 60万次派生 + AES-256-GCM 整库加解密 + `.cvault` 离线密文文件导出/导入） `[Owner: @精悍开发]` `[Branch: feat-crypto-core]`
-  - [x] 1.3 实现 `src/lib/csv-importer.ts`（无损解析本地 Qwen4 清洗生成的 Bitwarden CSV，保留前导零与特殊字符） `[Owner: @精悍开发]` `[Branch: feat-crypto-core]`
+  - [x] 1.1 定义 `src/types/vault.ts` 数据结构（支持 `01-核心基建`、`02-金融支付`、`03-开发与业务`、`04-日常低频` 四级分类及隐藏自定义字段）
+  - [x] 1.2 实现 `src/lib/crypto.ts`（PBKDF2 60万次派生 + AES-256-GCM 整库加解密 + `.cvault` 离线密文文件导出/导入）
+  - [x] 1.3 实现 `src/lib/csv-importer.ts`（无损解析 Bitwarden 11 列标准 CSV，保留前导零与特殊字符）
 - [x] **Phase 2（前后端全栈与部署打包）**：
-  - [x] 2.1 初始化 Next.js + Prisma SQLite 模型与 `/api/auth`、`/api/vault` 接口（含内存限流防爆破） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
-  - [x] 2.2 实现锁屏解锁页（首次设定网关口令与主密码确认、日常输入主密码拉取密文并本地解密渲染） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
-  - [x] 2.3 实现解密后的“密码群”工作台（分类筛选、实时模糊检索、密码/隐藏字段一键复制 + 30秒自动清空剪贴板、5分钟无操作自动锁定清内存、CSV 一键导入并加密上传、导出 `.cvault` 离线备份） `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
-  - [x] 2.4 编写 `Dockerfile`、`docker-compose.yml`（映射 `3002:3000`，挂载 `./storage:/app/storage`，限制内存 `256m`）与 `.env.example`、Nginx HTTPS 配置示例 `[Owner: @杂务编程]` `[Branch: feat-ui-api]`
+  - [x] 2.1 初始化 Next.js + Prisma SQLite 模型与 `/api/auth`、`/api/vault` 接口（含内存限流防爆破）
+  - [x] 2.2 实现锁屏解锁页（首次设定网关口令与主密码确认、日常输入主密码拉取密文并本地解密渲染）
+  - [x] 2.3 实现解密后的“密码群”工作台（分类筛选、实时模糊检索、密码/隐藏字段一键复制 + 30秒自动清空剪贴板、5分钟无操作自动锁定清内存、CSV 一键导入并加密上传、导出 `.cvault` 离线备份）
+  - [x] 2.4 编写 `Dockerfile`、`docker-compose.yml`（映射 `3002:3000`，挂载 `./storage:/app/storage`，限制内存 `256m`）与 `.env.example`、Nginx HTTPS 配置示例
 - [x] **Phase 3（测试、审查与运维上线）**：
-  - [x] 3.1 编写 `tests/crypto.test.ts` 并运行验证（正确解密、错密码拒绝、密文单字节篡改拒绝、特殊符号字节级一致） `[Owner: @本地哨兵]` `[Branch: test-suite]`
-  - [x] 3.2 合并前安全与代码审查（核查是否存在明文泄露、内存残留或 API 越权） `[Owner: @精悍开发]` `[Branch: main]`
-  - [x] 3.3 依赖安装、构建检查与容器启动验证 `[Owner: @杂务主管]` `[Branch: main]`
+  - [x] 3.1 编写 `tests/crypto.test.ts` 并运行验证（正确解密、错密码拒绝、密文单字节篡改拒绝、特殊符号字节级一致）
+  - [x] 3.2 合并前安全与代码审查（核查是否存在明文泄露、内存残留或 API 越权）
+  - [x] 3.3 依赖安装、构建检查与容器启动验证
 - [x] **Phase 4（离线跨端：本地零知识持久化、日常 CRUD、`.cvault` 密码接力与移动端 PWA）**：
-  - [x] 4.1 架构基建与业务内核：新增 `VaultMode`（`"local" | "server"`）、`src/lib/local-vault.ts`（IndexedDB 仅存 `EncryptedEnvelope`，禁止存主密码或明文）与 `src/lib/vault-ops.ts`（条目增删改纯函数、基于 `crypto.getRandomValues` 的强密码生成器、按 `id` + `updatedAt` 合并去重函数 `mergeVaultItems`） `[Owner: @精悍开发]` `[Branch: main]`
-  - [x] 4.2 全栈 UI 升级与 PWA 离线化：改造 `unlock-screen.tsx` / `vault-app.tsx` 支持默认「本地离线库（免网关口令）」与「私有服务端」切换及锁屏页直接导入 `.cvault`；改造 `vault-workbench.tsx` + 新增 `vault-item-modal.tsx` 实现**新建/编辑/删除条目、密码与隐藏字段明文眼睛切换、修改主密码、导入 `.cvault` 强制输入私人密码校验解密（支持合并或覆盖）**；新增 `src/app/manifest.ts`、`src/app/icon.svg`、`public/sw.js`（仅缓存静态资源，严禁拦截或缓存 `/api/*`）并优化移动端触控排版 `[Owner: @杂务编程]` `[Branch: main]`
-  - [x] 4.3 离线业务单元测试：编写 `tests/vault-ops.test.ts`（覆盖强密码生成、增删改、`.cvault` 错误/正确私人密码校验、合并与覆盖策略、`IndexedDB` 存储边界不落明文校验），配置 `package.json` 的 `test` 脚本一并运行并全部通过 `[Owner: @本地哨兵]` `[Branch: main]`
-  - [x] 4.4 Phase 4 安全与代码审查：核查 IndexedDB 与 Service Worker 安全边界（零明文、零主密码持久化、不缓存 API）、`.cvault` 导入私人密码强校验逻辑及主密码变更后内存同步 `[Owner: @精悍开发]` `[Branch: main]`
-  - [x] 4.5 最终构建与离线端到端验收：`npx prisma generate && npm run build && npx tsc --noEmit && npm run lint && npm test` 全绿，验证 PWA manifest/sw 静态资源就绪 `[Owner: @杂务主管]` `[Branch: main]`
+  - [x] 4.1 架构基建与业务内核：新增 `VaultMode`（`"local" | "server"`）、`src/lib/local-vault.ts`（IndexedDB 仅存 `EncryptedEnvelope`，禁止存主密码或明文）与 `src/lib/vault-ops.ts`（条目增删改纯函数、基于 `crypto.getRandomValues` 的强密码生成器、按 `id` + `updatedAt` 合并去重函数 `mergeVaultItems`）
+  - [x] 4.2 全栈 UI 升级与 PWA 离线化：改造 `unlock-screen.tsx` / `vault-app.tsx` 支持默认「本地离线库（免网关口令）」与「私有服务端」切换及锁屏页直接导入 `.cvault`；改造 `vault-workbench.tsx` + 新增 `vault-item-modal.tsx` 实现**新建/编辑/删除条目、密码与隐藏字段明文眼睛切换、修改主密码、导入 `.cvault` 强制输入私人密码校验解密（支持合并或覆盖）**；新增 `src/app/manifest.ts`、`src/app/icon.svg`、`public/sw.js`（仅缓存静态资源，严禁拦截或缓存 `/api/*`）并优化移动端触控排版
+  - [x] 4.3 离线业务单元测试：编写 `tests/vault-ops.test.ts`（覆盖强密码生成、增删改、`.cvault` 错误/正确私人密码校验、合并与覆盖策略、`IndexedDB` 存储边界不落明文校验），配置 `package.json` 的 `test` 脚本一并运行并全部通过
+  - [x] 4.4 Phase 4 安全与代码审查：核查 IndexedDB 与 Service Worker 安全边界（零明文、零主密码持久化、不缓存 API）、`.cvault` 导入私人密码强校验逻辑及主密码变更后内存同步
+  - [x] 4.5 最终构建与离线端到端验收：`npx prisma generate && npm run build && npx tsc --noEmit && npm run lint && npm test` 全绿，验证 PWA manifest/sw 静态资源就绪
 - [x] **Phase 5（Android 原生 APK + Windows 安装包 + 便利操作升级）**：
-  - [x] 5.1 跨端存储统一与便利内核升级：扩展 `src/types/vault.ts`（`favorite`、`passwordHistory`、`VaultStorageRuntime`）；升级 `src/lib/vault-ops.ts`（定制强密码生成器+强度评估、密码变更自动保留最近 5 条历史密码、星标收藏、克隆条目、多维排序、Bitwarden CSV 导出纯函数）；新增 `src/lib/vault-storage.ts` 统一适配 Electron 安装目录密文 / Capacitor 私有文件密文 / Web IndexedDB；支持 `STATIC_EXPORT=1` 与 `scripts/build-static.mjs` 导出纯静态 `out/` `[Owner: @精悍开发]` `[Branch: main]`
-  - [x] 5.2 工作台便利操作大升级与双端 UI 适配：接入 `vault-storage.ts`；新增快捷“速记密码”模式、密码生成器滑块与字符开关、卡片星标置顶+快捷复制+复制账号并打开网址+一键克隆+一键换密（含查看/复制历史密码）、快速切换分类、搜索 `/` 快捷键与一键清空、排序与「仅看收藏」筛选、备份提醒横幅（记录上次 `.cvault` 导出状态）；集成 Capacitor StatusBar / Filesystem / Share 导出 `.cvault` 与安全区适配 `[Owner: @杂务编程]` `[Branch: main]`
-  - [x] 5.3 Windows 桌面端安装包架构：`electron/main.cjs` + `electron/preload.cjs` + `electron-builder.yml`（NSIS 安装向导，允许自选安装路径；密文强制保存在 `<安装目录>\data\ciphervault.cvault`，若遇目录无写权限给予明确错误提示；严格 `contextIsolation: true, nodeIntegration: false, sandbox: true`，主进程只读写 `EncryptedEnvelope` 密文；`package.json` 新增 `desktop:build` 脚本） `[Owner: @精悍开发]` `[Branch: main]`
-  - [x] 5.4 双端真机安装包构建与落盘验证：按本机工具链（`npmmirror` + `ELECTRON_MIRROR` + `JDK 21` + `Android SDK 35` + 华为云 Gradle 8.11.1 镜像 + Android 15 `windowOptOutEdgeToEdgeEnforcement` 修复）完成 Windows NSIS `.exe` 安装包与 Android `.apk` 编译（用 `apksigner verify` 校验签名与内嵌资源），补充 `.gitignore` 构建忽略项 `[Owner: @杂务主管]` `[Branch: main]`
-  - [x] 5.5 扩充单元测试与跨端一致性验收：扩展 `tests/vault-ops.test.ts`（覆盖历史密码保留、收藏/克隆/排序、定制强密码与强度评估、CSV 导出无损回环、模拟 Android 导出 `.cvault` 到桌面端密码校验导入），运行 `npm test`、`npm run lint`、`npx tsc --noEmit`、`npm run build` 与静态构建确认全绿 `[Owner: @本地哨兵]` `[Branch: main]`
-  - [x] 5.6 Phase 5 终审与安全收口：核查桌面端安装目录数据落盘路径、Electron IPC 最小权限、Android 与 PC 端 `.cvault` 格式与加解密参数 100% 统一、`main` 分支干净 `[Owner: @精悍开发]` `[Branch: main]`
+  - [x] 5.1 跨端存储统一与便利内核升级：扩展 `src/types/vault.ts`（`favorite`、`passwordHistory`、`VaultStorageRuntime`）；升级 `src/lib/vault-ops.ts`（定制强密码生成器+强度评估、密码变更自动保留最近 5 条历史密码、星标收藏、克隆条目、多维排序、Bitwarden CSV 导出纯函数）；新增 `src/lib/vault-storage.ts` 统一适配 Electron 安装目录密文 / Capacitor 私有文件密文 / Web IndexedDB；支持 `STATIC_EXPORT=1` 与 `scripts/build-static.mjs` 导出纯静态 `out/`
+  - [x] 5.2 工作台便利操作大升级与双端 UI 适配：接入 `vault-storage.ts`；新增快捷“速记密码”模式、密码生成器滑块与字符开关、卡片星标置顶+快捷复制+复制账号并打开网址+一键克隆+一键换密（含查看/复制历史密码）、快速切换分类、搜索 `/` 快捷键与一键清空、排序与「仅看收藏」筛选、备份提醒横幅（记录上次 `.cvault` 导出状态）；集成 Capacitor StatusBar / Filesystem / Share 导出 `.cvault` 与安全区适配
+  - [x] 5.3 Windows 桌面端安装包架构：`electron/main.cjs` + `electron/preload.cjs` + `electron-builder.yml`（NSIS 安装向导，允许自选安装路径；密文强制保存在 `<安装目录>\data\ciphervault.cvault`，若遇目录无写权限给予明确错误提示；严格 `contextIsolation: true, nodeIntegration: false, sandbox: true`，主进程只读写 `EncryptedEnvelope` 密文；`package.json` 新增 `desktop:build` 脚本）
+  - [x] 5.4 双端真机安装包构建与落盘验证：按本机工具链（`npmmirror` + `ELECTRON_MIRROR` + `JDK 21` + `Android SDK 35` + 华为云 Gradle 8.11.1 镜像 + Android 15 `windowOptOutEdgeToEdgeEnforcement` 修复）完成 Windows NSIS `.exe` 安装包与 Android `.apk` 编译（用 `apksigner verify` 校验签名与内嵌资源），补充 `.gitignore` 构建忽略项
+  - [x] 5.5 扩充单元测试与跨端一致性验收：扩展 `tests/vault-ops.test.ts`（覆盖历史密码保留、收藏/克隆/排序、定制强密码与强度评估、CSV 导出无损回环、模拟 Android 导出 `.cvault` 到桌面端密码校验导入），运行 `npm test`、`npm run lint`、`npx tsc --noEmit`、`npm run build` 与静态构建确认全绿
+  - [x] 5.6 Phase 5 终审与安全收口：核查桌面端安装目录数据落盘路径、Electron IPC 最小权限、Android 与 PC 端 `.cvault` 格式与加解密参数 100% 统一、`main` 分支干净
 
 ## 6. Phase 4 离线跨端与密文接力规范
 1. **Local-First 本地零知识持久化**：
@@ -131,14 +131,14 @@ cipher-vault/
    - 安装包必须为 **NSIS 交互式安装程序**（`oneClick: false`，`allowToChangeInstallationDirectory: true`，`perMachine: false`），用户选择任意安装路径（如 `D:\CipherVault\`）后，运行时数据固定落盘在 **`<安装目录>\data\ciphervault.cvault`**（`path.join(path.dirname(app.getPath("exe")), "data")`）。
    - 若用户将程序装入系统受保护只读目录导致无写权限，必须明确报错引导更换安装路径，禁止静默丢数据或回退写明文。
    - Electron 安全红线：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，Preload 仅透传密文字符串与文件对话框操作，主进程永不接触主密码与明文条目。
-3. **Android 原生打包硬性环境矩阵（适配本机已装 Android Studio & SDK）**：
-   - **JDK**：`D:/Tools/JDK/jdk-21.0.13.1`（禁止使用 Android Studio 自带 JBR 25 或 JDK 17，否则 `@capacitor/filesystem` Java 21 toolchain 失败）。
-   - **Android SDK**：`D:/Tools/Android/SDK`，锁定 `compileSdkVersion = 35`、`targetSdkVersion = 35`、`minSdkVersion = 23`、`build-tools 35.0.0`（勿用 android-37 预览版）。
+3. **Android 原生打包环境要求**：
+   - **JDK**：使用 JDK 21（设置 `JAVA_HOME` 指向 JDK 21；不要使用 Android Studio 自带 JBR 25 或 JDK 17，否则 `@capacitor/filesystem` Java 21 toolchain 失败）。
+   - **Android SDK**：通过 `ANDROID_HOME` 或 `android/local.properties` 的 `sdk.dir` 指向 Android SDK，锁定 `compileSdkVersion = 35`、`targetSdkVersion = 35`、`minSdkVersion = 23`、`build-tools 35.0.0`（勿用 android-37 预览版）。
    - **Gradle 镜像**：`android/gradle/wrapper/gradle-wrapper.properties` 强制指向华为云镜像 `https\://mirrors.huaweicloud.com/gradle/gradle-8.11.1-all.zip`。
    - **Android 15 状态栏避坑**：`android/app/src/main/res/values/styles.xml` 必须加入 `<item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>`，配合 `@capacitor/status-bar`（`setOverlaysWebView({ overlay: false })`）与 `viewport-fit=cover` + `env(safe-area-inset-*)`。
-   - **国内镜像安装铁律**：`npm` 必须附加 `--registry=https://registry.npmmirror.com`，安装 Electron 时必须设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 与 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
+   - **国内镜像与网络建议**：`npm` 必须附加 `--registry=https://registry.npmmirror.com`，安装 Electron 时必须设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 与 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
 
-## 8. Orca 团队接力铁律
-1. **读图开工**：所有成员动手前必须先完整阅读根目录 `SPEC.md`，严格遵守接口字段与类型契约，禁止私自修改数据结构。
-2. **串行单线模式**：所有人直接在 `main` 分支顺序接力，严禁私自新建 Git Worktree 或切换分支，禁止两人同时改代码。
-3. **完工勾选项**：完成对应子任务后，必须在 `SPEC.md` 中将 `[ ]` 更新为 `[x]` 再提交 Commit，并在回复末尾 `@` 下一位接力成员。
+## 8. 开发约定
+1. **遵守契约**：修改代码前阅读本规范，严格保持接口字段、类型契约与密码学参数一致，禁止私自修改数据结构。
+2. **安全优先**：涉及加解密、存储适配、导入导出或服务端接口的改动必须补充/更新自动化测试，并确保不引入明文或主密码持久化。
+3. **变更记录**：完成对应事项后及时更新本清单与文档，保持工作区干净后再提交；密钥、本地用户数据与签名配置不得提交到仓库。

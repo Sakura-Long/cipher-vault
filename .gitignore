@@ -74,3 +74,6 @@ node_modules/
 *.blockmap
 /.gradle/
 Gemini_Generated_Image_*.png
+
+# local agent instructions (not part of public repo)
+/AGENTS.md
