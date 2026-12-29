@@ -144,6 +144,19 @@ npm run android:build
 
 应用版本号在 `android/app/build.gradle` 的 `versionCode` / `versionName` 中维护；使用同一签名密钥库并递增 `versionCode` 即可覆盖安装。**请妥善备份密钥库与 `android/signing.properties`，它们不会也不应提交到 Git；丢失密钥后将无法为同一应用发布可覆盖升级的版本。** 未配置 `signing.properties` 时 Gradle 仍可编译，但只会产出未签名 APK。
 
+### 自动发布（GitHub Actions）
+
+仓库内置 `.github/workflows/release.yml`：推送形如 `vX.Y.Z` 的 tag（或手动触发 `workflow_dispatch`）时，自动构建 Windows NSIS 安装包与已签名 Android APK，生成 `SHA256SUMS.txt` 并发布到 GitHub Releases。
+
+首次启用前，请在仓库 `Settings → Secrets and variables → Actions` 中配置以下 Secrets（用于 Android 签名，值不会出现在日志中）：
+
+- `ANDROID_KEYSTORE_BASE64`：固定 Android 签名密钥库（`*.jks`）的 Base64 编码
+- `ANDROID_KEYSTORE_PASSWORD`：密钥库密码
+- `ANDROID_KEY_ALIAS`：密钥别名
+- `ANDROID_KEY_PASSWORD`：密钥密码
+
+发布新版本流程：更新 `package.json` 的 `version` 与 `android/app/build.gradle` 的 `versionCode` / `versionName` → 提交并推送到 `main` → 推送 tag（如 `git tag vX.Y.Z && git push origin vX.Y.Z`）。也可以在 Actions 页面手动运行 `Release Installers` 并填写 tag；勾选 `dry_run` 时只构建并校验产物、不创建 Release。
+
 ## 项目结构
 
 ```text
